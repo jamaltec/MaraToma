@@ -1,22 +1,28 @@
 """Banco de dados (SQLite) e regras da lista do Maratona.
 
-- anime:    cópia local dos dados do AniList (título, capa, episódios...)
-- entries:  a sua lista (status, progresso, nota) — uma linha por anime
+- anime:    cópia local dos dados do AniList (título, capa, episódios, temporada...)
+- entries:  a sua lista (status, progresso, nota), uma linha por anime
+- watches:  cada episódio que você marcou como visto (é o Diário quando tem data)
+- episodes: títulos e datas de cada episódio (cache do Kitsu/MyAnimeList)
 - events:   histórico (adicionou, assistiu ep X, deu nota...)
 - profiles: já pronta para a versão com várias pessoas
-- meta:     controle interno (versão do banco, se os dados iniciais já entraram)
+- meta:     controle interno (se os dados iniciais já entraram)
+
+Progresso = quantidade de episódios marcados (watches ativos).
 """
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import config
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 STATUSES = ("watching", "planning", "completed", "paused", "dropped")
 
@@ -102,6 +108,43 @@ CREATE INDEX IF NOT EXISTS idx_entries_status ON entries(profile_id, status);
 CREATE INDEX IF NOT EXISTS idx_events_anime ON events(profile_id, anime_id, id);
 """
 
+# Versão 2: episódios, Diário e temporadas.
+SCHEMA_V2_SQL = """
+ALTER TABLE anime ADD COLUMN season_number INTEGER;          -- T1, T2... (NULL = extra ou ainda não calculado)
+ALTER TABLE anime ADD COLUMN franchise_checked_at TEXT;
+ALTER TABLE anime ADD COLUMN episodes_fetched_at TEXT;
+ALTER TABLE anime ADD COLUMN episodes_source TEXT;
+
+CREATE TABLE IF NOT EXISTS episodes (
+  anime_id       INTEGER NOT NULL REFERENCES anime(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  number         INTEGER NOT NULL,
+  title          TEXT,
+  title_japanese TEXT,
+  aired          TEXT,
+  filler         INTEGER NOT NULL DEFAULT 0,
+  recap          INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (anime_id, number)
+);
+
+CREATE TABLE IF NOT EXISTS watches (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  profile_id INTEGER NOT NULL DEFAULT 1,
+  anime_id   INTEGER NOT NULL REFERENCES anime(id) ON UPDATE CASCADE,
+  episode    INTEGER NOT NULL CHECK (episode >= 1),
+  watched_on TEXT,                               -- AAAA-MM-DD; NULL = visto sem data (fora do Diário)
+  rating     INTEGER CHECK (rating IS NULL OR rating BETWEEN 1 AND 10),
+  active     INTEGER NOT NULL DEFAULT 1,         -- 0 = só histórico (ex.: voltou para a fila)
+  created_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_watches_active ON watches(profile_id, anime_id, episode) WHERE active = 1;
+CREATE INDEX IF NOT EXISTS idx_watches_anime ON watches(profile_id, anime_id);
+CREATE INDEX IF NOT EXISTS idx_watches_diary ON watches(profile_id, watched_on);
+"""
+
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_UNSET = object()
+
 
 class StoreError(Exception):
     def __init__(self, message: str, status: int = 400):
@@ -111,7 +154,7 @@ class StoreError(Exception):
 
 
 # --------------------------------------------------------------------------
-# Conexão e criação do banco
+# Datas
 # --------------------------------------------------------------------------
 
 def now_iso() -> str:
@@ -121,6 +164,31 @@ def now_iso() -> str:
 def iso_ago(**kwargs) -> str:
     return (datetime.now(timezone.utc) - timedelta(**kwargs)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+
+def today_local() -> str:
+    return date.today().isoformat()
+
+
+def parse_watched_on(value: Any) -> Optional[str]:
+    """Data em que assistiu: 'AAAA-MM-DD' ou None (sem data)."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not _DATE_RE.match(value):
+        raise StoreError("Data inválida.")
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        raise StoreError("Data inválida.")
+    if parsed > date.today() + timedelta(days=1):
+        raise StoreError("A data não pode ser no futuro.")
+    if parsed.year < 1950:
+        raise StoreError("Data inválida.")
+    return value
+
+
+# --------------------------------------------------------------------------
+# Conexão, criação e migração do banco
+# --------------------------------------------------------------------------
 
 def connect() -> sqlite3.Connection:
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -144,16 +212,42 @@ def db():
         conn.close()
 
 
+def _backup_before_migration() -> Optional[str]:
+    """Antes de atualizar um banco antigo, guarda uma cópia em data/backups."""
+    path = config.db_path()
+    if not path.exists():
+        return None
+    try:
+        conn = sqlite3.connect(str(path))
+        try:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    if version == 0 or version >= SCHEMA_VERSION:
+        return None
+    folder = config.DATA_DIR / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"maratona-v{version}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db"
+    shutil.copy2(str(path), str(target))
+    return str(target)
+
+
 def init_db(seed: bool = True) -> Dict[str, Any]:
     """Cria/atualiza o banco. Na primeira vez, coloca os dados iniciais."""
     config.covers_dir().mkdir(parents=True, exist_ok=True)
+    backup = _backup_before_migration()
     seeded_now = False
     with db() as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version < 1:
             conn.executescript(SCHEMA_SQL)
-            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        # (migrações futuras: if version < 2: ...)
+            conn.execute("PRAGMA user_version = 1")
+        if version < 2:
+            conn.executescript(SCHEMA_V2_SQL)
+            backfill_watches(conn)
+            conn.execute("PRAGMA user_version = 2")
         conn.execute(
             "INSERT OR IGNORE INTO profiles (id, name, created_at) VALUES (?, ?, ?)",
             (config.DEFAULT_PROFILE_ID, "Eu", now_iso()),
@@ -162,10 +256,11 @@ def init_db(seed: bool = True) -> Dict[str, Any]:
         if seed and not already:
             from seed_data import SEED
             insert_seed(conn, SEED)
+            backfill_watches(conn)
             seeded_now = True
         if not already:
             conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('seeded', ?)", (now_iso(),))
-    return {"seeded": seeded_now}
+    return {"seeded": seeded_now, "backup": backup}
 
 
 def insert_seed(conn: sqlite3.Connection, items: List[Dict[str, Any]]) -> None:
@@ -205,6 +300,31 @@ def insert_seed(conn: sqlite3.Connection, items: List[Dict[str, Any]]) -> None:
             ),
         )
         log_event(conn, anime_id, "added", {"status": status, "seed": True}, created_at=stamp)
+
+
+def backfill_watches(conn: sqlite3.Connection) -> int:
+    """Garante que cada entrada tenha episódios marcados (sem data) até o progresso dela.
+
+    Usado na migração da versão 1 (que só guardava o número) e ao importar backups antigos.
+    """
+    added = 0
+    rows = conn.execute("SELECT profile_id, anime_id, progress, updated_at FROM entries WHERE progress > 0").fetchall()
+    for e in rows:
+        active = {r[0] for r in conn.execute(
+            "SELECT episode FROM watches WHERE profile_id = ? AND anime_id = ? AND active = 1",
+            (e["profile_id"], e["anime_id"]),
+        )}
+        missing = e["progress"] - len(active)
+        if missing <= 0:
+            continue
+        for n in _next_unwatched(active, None, missing):
+            conn.execute(
+                "INSERT INTO watches (profile_id, anime_id, episode, watched_on, rating, active, created_at) "
+                "VALUES (?, ?, ?, NULL, NULL, 1, ?)",
+                (e["profile_id"], e["anime_id"], n, e["updated_at"] or now_iso()),
+            )
+            added += 1
+    return added
 
 
 # --------------------------------------------------------------------------
@@ -255,7 +375,7 @@ def repoint_anime(conn: sqlite3.Connection, old_id: int, new_id: int) -> None:
     if old_id == new_id:
         return
     if not get_anime_row(conn, new_id):
-        conn.execute("UPDATE anime SET id = ? WHERE id = ?", (new_id, old_id))  # cascata em entries/events
+        conn.execute("UPDATE anime SET id = ? WHERE id = ?", (new_id, old_id))  # cascata nas outras tabelas
         return
     # Já existe um anime com esse ID: junta as listas sem duplicar.
     for row in conn.execute("SELECT id, profile_id FROM entries WHERE anime_id = ?", (old_id,)).fetchall():
@@ -266,7 +386,17 @@ def repoint_anime(conn: sqlite3.Connection, old_id: int, new_id: int) -> None:
             conn.execute("DELETE FROM entries WHERE id = ?", (row["id"],))
         else:
             conn.execute("UPDATE entries SET anime_id = ? WHERE id = ?", (new_id, row["id"]))
+    for w in conn.execute("SELECT * FROM watches WHERE anime_id = ?", (old_id,)).fetchall():
+        clash = w["active"] and conn.execute(
+            "SELECT 1 FROM watches WHERE profile_id = ? AND anime_id = ? AND episode = ? AND active = 1",
+            (w["profile_id"], new_id, w["episode"]),
+        ).fetchone()
+        if clash:
+            conn.execute("UPDATE watches SET anime_id = ?, active = 0 WHERE id = ?", (new_id, w["id"]))
+        else:
+            conn.execute("UPDATE watches SET anime_id = ? WHERE id = ?", (new_id, w["id"]))
     conn.execute("UPDATE events SET anime_id = ? WHERE anime_id = ?", (new_id, old_id))
+    conn.execute("DELETE FROM episodes WHERE anime_id = ?", (old_id,))
     conn.execute("DELETE FROM anime WHERE id = ?", (old_id,))
 
 
@@ -297,6 +427,7 @@ def anime_to_api(row: sqlite3.Row, *, detail: bool = False) -> Dict[str, Any]:
         "duration": a.get("duration"),
         "season": a.get("season"),
         "seasonYear": a.get("season_year"),
+        "seasonNumber": a.get("season_number"),
         "startDate": a.get("start_date"),
         "endDate": a.get("end_date"),
         "genres": _loads(a.get("genres"), []),
@@ -317,6 +448,169 @@ def anime_to_api(row: sqlite3.Row, *, detail: bool = False) -> Dict[str, Any]:
         out["description"] = a.get("description") or ""
         out["relations"] = _loads(a.get("relations"), None)
     return out
+
+
+def save_franchise(conn: sqlite3.Connection, season_ids: List[int], member_ids: Iterable[int]) -> None:
+    """Grava o número da temporada (T1, T2...) de cada anime da franquia."""
+    stamp = now_iso()
+    numbers = {aid: i + 1 for i, aid in enumerate(season_ids)}
+    for aid in set(member_ids) | set(season_ids):
+        conn.execute(
+            "UPDATE anime SET season_number = ?, franchise_checked_at = ? WHERE id = ?",
+            (numbers.get(aid), stamp, int(aid)),
+        )
+
+
+# --------------------------------------------------------------------------
+# Episódios (títulos e datas, cache)
+# --------------------------------------------------------------------------
+
+def replace_episodes(conn: sqlite3.Connection, anime_id: int, items: List[Dict[str, Any]],
+                     source: Optional[str]) -> None:
+    conn.execute("DELETE FROM episodes WHERE anime_id = ?", (int(anime_id),))
+    seen = set()
+    for ep in items:
+        n = ep.get("number")
+        if not isinstance(n, int) or n < 1 or n in seen:
+            continue
+        seen.add(n)
+        conn.execute(
+            "INSERT INTO episodes (anime_id, number, title, title_japanese, aired, filler, recap) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (int(anime_id), n, ep.get("title"), ep.get("title_japanese"), ep.get("aired"),
+             1 if ep.get("filler") else 0, 1 if ep.get("recap") else 0),
+        )
+    conn.execute("UPDATE anime SET episodes_fetched_at = ?, episodes_source = ? WHERE id = ?",
+                 (now_iso(), source, int(anime_id)))
+
+
+def get_episode_rows(conn: sqlite3.Connection, anime_id: int) -> List[sqlite3.Row]:
+    return conn.execute("SELECT * FROM episodes WHERE anime_id = ? ORDER BY number", (int(anime_id),)).fetchall()
+
+
+# --------------------------------------------------------------------------
+# Registro de mudanças (para o "Desfazer")
+# --------------------------------------------------------------------------
+
+class Change:
+    """Anota tudo o que uma ação mudou, para poder desfazer com precisão."""
+
+    def __init__(self, anime_id: int, entry_before: Optional[sqlite3.Row],
+                 profile_id: int = config.DEFAULT_PROFILE_ID):
+        self.anime_id = int(anime_id)
+        self.profile_id = profile_id
+        self.entry_before = dict(entry_before) if entry_before else None
+        self.added: List[int] = []
+        self.removed: List[Dict[str, Any]] = []
+        self.archived: List[int] = []
+        self.events: List[int] = []
+
+    def token(self) -> Dict[str, Any]:
+        return {
+            "v": 1,
+            "animeId": self.anime_id,
+            "profileId": self.profile_id,
+            "entryBefore": self.entry_before,
+            "added": self.added,
+            "removed": self.removed,
+            "archived": self.archived,
+            "events": self.events,
+        }
+
+
+def log_event(conn: sqlite3.Connection, anime_id: int, kind: str, data: Optional[Dict[str, Any]] = None,
+              *, created_at: Optional[str] = None, profile_id: int = config.DEFAULT_PROFILE_ID,
+              change: Optional[Change] = None) -> int:
+    cur = conn.execute(
+        "INSERT INTO events (profile_id, anime_id, kind, data, created_at) VALUES (?, ?, ?, ?, ?)",
+        (profile_id, int(anime_id), kind, json.dumps(data, ensure_ascii=False) if data else None,
+         created_at or now_iso()),
+    )
+    if change is not None:
+        change.events.append(int(cur.lastrowid))
+    return int(cur.lastrowid)
+
+
+# --------------------------------------------------------------------------
+# Episódios vistos (watches)
+# --------------------------------------------------------------------------
+
+def _active_watches(conn: sqlite3.Connection, anime_id: int, profile_id: int) -> List[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM watches WHERE profile_id = ? AND anime_id = ? AND active = 1 ORDER BY episode",
+        (profile_id, int(anime_id)),
+    ).fetchall()
+
+
+def _count_active(conn: sqlite3.Connection, anime_id: int, profile_id: int) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM watches WHERE profile_id = ? AND anime_id = ? AND active = 1",
+        (profile_id, int(anime_id)),
+    ).fetchone()[0]
+
+
+def _next_unwatched(active: Iterable[int], total: Optional[int], count: int) -> List[int]:
+    """Os `count` menores episódios ainda não vistos."""
+    taken = set(active)
+    out: List[int] = []
+    n = 1
+    while len(out) < count:
+        if total and n > total:
+            break
+        if n not in taken:
+            out.append(n)
+        n += 1
+    return out
+
+
+def _insert_watches(conn: sqlite3.Connection, anime_id: int, numbers: Iterable[int], watched_on: Optional[str],
+                    change: Change, profile_id: int, rating: Optional[int] = None) -> None:
+    stamp = now_iso()
+    for n in numbers:
+        cur = conn.execute(
+            "INSERT INTO watches (profile_id, anime_id, episode, watched_on, rating, active, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?)",
+            (profile_id, int(anime_id), int(n), watched_on, rating, stamp),
+        )
+        change.added.append(int(cur.lastrowid))
+
+
+def _delete_watches(conn: sqlite3.Connection, rows: Iterable[sqlite3.Row], change: Change) -> None:
+    for r in rows:
+        change.removed.append(dict(r))
+        conn.execute("DELETE FROM watches WHERE id = ?", (r["id"],))
+
+
+def _archive_watches(conn: sqlite3.Connection, rows: Iterable[sqlite3.Row], change: Change) -> None:
+    """Tira os episódios da contagem. Os que têm data continuam no Diário; os sem data somem."""
+    for r in rows:
+        if r["watched_on"]:
+            conn.execute("UPDATE watches SET active = 0 WHERE id = ?", (r["id"],))
+            change.archived.append(int(r["id"]))
+        else:
+            change.removed.append(dict(r))
+            conn.execute("DELETE FROM watches WHERE id = ?", (r["id"],))
+
+
+def watch_to_api(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": row["id"],
+        "animeId": row["anime_id"],
+        "episode": row["episode"],
+        "watchedOn": row["watched_on"],
+        "rating": _rating_to_api(row["rating"]),
+        "active": bool(row["active"]),
+        "createdAt": row["created_at"],
+    }
+
+
+def watches_for_anime(conn: sqlite3.Connection, anime_id: int,
+                      profile_id: int = config.DEFAULT_PROFILE_ID) -> List[Dict[str, Any]]:
+    return [watch_to_api(r) for r in _active_watches(conn, anime_id, profile_id)]
+
+
+def get_watch_row(conn: sqlite3.Connection, watch_id: int, profile_id: int = config.DEFAULT_PROFILE_ID):
+    return conn.execute("SELECT * FROM watches WHERE id = ? AND profile_id = ?", (int(watch_id), profile_id)).fetchone()
 
 
 # --------------------------------------------------------------------------
@@ -360,6 +654,11 @@ def get_entry_api(conn: sqlite3.Connection, entry_id: int, profile_id: int = con
     if not entry:
         return None
     return entry_to_api(entry, get_anime_row(conn, entry["anime_id"]))
+
+
+def get_entry_api_by_anime(conn: sqlite3.Connection, anime_id: int, profile_id: int = config.DEFAULT_PROFILE_ID):
+    entry = get_entry_by_anime(conn, anime_id, profile_id)
+    return entry_to_api(entry, get_anime_row(conn, anime_id)) if entry else None
 
 
 def list_entries(conn: sqlite3.Connection, profile_id: int = config.DEFAULT_PROFILE_ID) -> List[Dict[str, Any]]:
@@ -471,17 +770,17 @@ def compute_update(entry: Dict[str, Any], episodes: Optional[int], patch: Dict[s
     }, flags
 
 
-def log_event(conn: sqlite3.Connection, anime_id: int, kind: str, data: Optional[Dict[str, Any]] = None,
-              *, created_at: Optional[str] = None, profile_id: int = config.DEFAULT_PROFILE_ID) -> None:
-    conn.execute(
-        "INSERT INTO events (profile_id, anime_id, kind, data, created_at) VALUES (?, ?, ?, ?, ?)",
-        (profile_id, int(anime_id), kind, json.dumps(data, ensure_ascii=False) if data else None,
-         created_at or now_iso()),
-    )
+def _int(value: Any, message: str = "Episódio inválido.") -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise StoreError(message)
 
 
 def create_entry(conn: sqlite3.Connection, anime_id: int, status: str, *, progress: Optional[int] = None,
-                 rating: Any = None, profile_id: int = config.DEFAULT_PROFILE_ID) -> int:
+                 rating: Any = None, profile_id: int = config.DEFAULT_PROFILE_ID,
+                 change: Optional[Change] = None, watched_on: Optional[str] = None) -> int:
+    """Põe um anime na lista. "Já assisti" marca todos os episódios sem data (fora do Diário)."""
     if status not in STATUSES:
         raise StoreError("Status inválido.")
     anime = get_anime_row(conn, anime_id)
@@ -489,37 +788,104 @@ def create_entry(conn: sqlite3.Connection, anime_id: int, status: str, *, progre
         raise StoreError("Anime não encontrado.", 404)
     if get_entry_by_anime(conn, anime_id, profile_id):
         raise StoreError("Esse anime já está na sua lista.", 409)
+    change = change or Change(anime_id, None, profile_id)
     episodes = anime["episodes"]
+    rows = _active_watches(conn, anime_id, profile_id)
+    active = {r["episode"] for r in rows}
+    if status == "planning":
+        _archive_watches(conn, rows, change)
+    elif status == "completed" and episodes:
+        _insert_watches(conn, anime_id, _next_unwatched(active, episodes, episodes - len(active)),
+                        watched_on, change, profile_id)
+    elif progress is not None:
+        target = max(0, _int(progress))
+        if episodes:
+            target = min(target, episodes)
+        if target > len(rows):
+            _insert_watches(conn, anime_id, _next_unwatched(active, episodes, target - len(rows)),
+                            watched_on, change, profile_id)
+    count = _count_active(conn, anime_id, profile_id)
     now = now_iso()
-    if progress is None:
-        progress = episodes if (status == "completed" and episodes) else 0
-    progress = max(0, int(progress))
-    if episodes:
-        progress = min(progress, episodes)
     cur = conn.execute(
         """INSERT INTO entries (profile_id, anime_id, status, progress, rating, created_at, updated_at,
                                 started_at, completed_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
-            profile_id, int(anime_id), status, progress, parse_rating(rating), now, now,
+            profile_id, int(anime_id), status, count, parse_rating(rating), now, now,
             now if status == "watching" else None,
             now if status == "completed" else None,
         ),
     )
-    log_event(conn, anime_id, "added", {"status": status}, profile_id=profile_id)
+    log_event(conn, anime_id, "added", {"status": status}, profile_id=profile_id, change=change)
     return int(cur.lastrowid)
 
 
 def update_entry(conn: sqlite3.Connection, entry_id: int, patch: Dict[str, Any],
-                 profile_id: int = config.DEFAULT_PROFILE_ID) -> Dict[str, bool]:
+                 profile_id: int = config.DEFAULT_PROFILE_ID, *, change: Optional[Change] = None,
+                 sync_only: bool = False) -> Dict[str, bool]:
+    """Muda status/progresso/nota e ajusta os episódios marcados.
+
+    - progressDelta > 0: marca os próximos episódios não vistos (com a data de hoje ou watchedOn)
+    - progressDelta < 0: desmarca os últimos que você marcou
+    - progress = N:      deixa N episódios marcados (os mais baixos)
+    - status Assistido:  marca os que faltam;  status Na fila: tira todos da contagem
+    - sync_only:         só recalcula o progresso a partir dos episódios marcados
+    """
     entry = get_entry_row(conn, entry_id, profile_id)
     if not entry:
         raise StoreError("Esse anime não está mais na lista.", 404)
-    anime = get_anime_row(conn, entry["anime_id"])
+    aid = entry["anime_id"]
+    anime = get_anime_row(conn, aid)
+    total = anime["episodes"] if anime else None
+    if change is None:
+        change = Change(aid, entry, profile_id)
+    watched_on = parse_watched_on(patch["watchedOn"]) if "watchedOn" in patch else today_local()
+    explicit_status = patch.get("status") is not None
+    if explicit_status and patch["status"] not in STATUSES:
+        raise StoreError("Status inválido.")
+
+    rows = _active_watches(conn, aid, profile_id)
+    active = {r["episode"] for r in rows}
+    touched = sync_only
+    if not sync_only:
+        if patch.get("progressDelta") is not None:
+            d = _int(patch["progressDelta"])
+            if d > 0:
+                _insert_watches(conn, aid, _next_unwatched(active, total, d), watched_on, change, profile_id)
+            elif d < 0:
+                latest = sorted(rows, key=lambda r: r["id"], reverse=True)[: -d]
+                _delete_watches(conn, latest, change)
+            touched = True
+        elif patch.get("progress") is not None:
+            target = max(0, _int(patch["progress"]))
+            if total:
+                target = min(target, total)
+            if target > len(rows):
+                _insert_watches(conn, aid, _next_unwatched(active, total, target - len(rows)),
+                                watched_on, change, profile_id)
+            elif target < len(rows):
+                highest = sorted(rows, key=lambda r: r["episode"], reverse=True)[: len(rows) - target]
+                _delete_watches(conn, highest, change)
+            touched = True
+        elif explicit_status and patch["status"] != entry["status"]:
+            if patch["status"] == "completed" and total:
+                _insert_watches(conn, aid, _next_unwatched(active, total, total - len(rows)),
+                                watched_on, change, profile_id)
+                touched = True
+            elif patch["status"] == "planning":
+                _archive_watches(conn, rows, change)
+                touched = True
+
+    cpatch: Dict[str, Any] = {}
+    if touched or explicit_status:
+        cpatch["progress"] = _count_active(conn, aid, profile_id)
+    if explicit_status:
+        cpatch["status"] = patch["status"]
+    if "rating" in patch:
+        cpatch["rating"] = patch["rating"]
     now = now_iso()
-    new, flags = compute_update(dict(entry), anime["episodes"] if anime else None, patch, now)
-    changed = any(new[k] != entry[k] for k in new)
-    if not changed:
+    new, flags = compute_update(dict(entry), total, cpatch, now)
+    if not any(new[k] != entry[k] for k in new):
         return flags
     conn.execute(
         """UPDATE entries SET status = ?, progress = ?, rating = ?, started_at = ?, completed_at = ?,
@@ -527,26 +893,141 @@ def update_entry(conn: sqlite3.Connection, entry_id: int, patch: Dict[str, Any],
            WHERE id = ?""",
         (new["status"], new["progress"], new["rating"], new["started_at"], new["completed_at"], now, entry["id"]),
     )
-    aid = entry["anime_id"]
     if new["progress"] != entry["progress"]:
-        log_event(conn, aid, "progress", {"from": entry["progress"], "to": new["progress"]}, profile_id=profile_id)
+        log_event(conn, aid, "progress", {"from": entry["progress"], "to": new["progress"]},
+                  profile_id=profile_id, change=change)
     if new["status"] != entry["status"]:
-        log_event(conn, aid, "status", {"from": entry["status"], "to": new["status"]}, profile_id=profile_id)
+        log_event(conn, aid, "status", {"from": entry["status"], "to": new["status"]},
+                  profile_id=profile_id, change=change)
     if new["rating"] != entry["rating"]:
         log_event(conn, aid, "rating", {"from": _rating_to_api(entry["rating"]), "to": _rating_to_api(new["rating"])},
-                  profile_id=profile_id)
+                  profile_id=profile_id, change=change)
     return flags
 
 
-def delete_entry(conn: sqlite3.Connection, entry_id: int, profile_id: int = config.DEFAULT_PROFILE_ID
-                 ) -> Dict[str, Any]:
+def delete_entry(conn: sqlite3.Connection, entry_id: int, profile_id: int = config.DEFAULT_PROFILE_ID,
+                 *, change: Optional[Change] = None) -> Dict[str, Any]:
+    """Tira da lista. Episódios com data continuam no Diário; os sem data são apagados."""
     entry = get_entry_row(conn, entry_id, profile_id)
     if not entry:
         raise StoreError("Esse anime não está mais na lista.", 404)
+    change = change or Change(entry["anime_id"], entry, profile_id)
     snapshot = entry_to_api(entry, get_anime_row(conn, entry["anime_id"]))
+    _archive_watches(conn, _active_watches(conn, entry["anime_id"], profile_id), change)
     conn.execute("DELETE FROM entries WHERE id = ?", (entry["id"],))
-    log_event(conn, entry["anime_id"], "removed", {"status": entry["status"]}, profile_id=profile_id)
+    log_event(conn, entry["anime_id"], "removed", {"status": entry["status"]}, profile_id=profile_id, change=change)
     return snapshot
+
+
+def mark_episodes(conn: sqlite3.Connection, anime_id: int, numbers: Iterable[Any], watched_on: Optional[str],
+                  *, rating: Any = None, profile_id: int = config.DEFAULT_PROFILE_ID
+                  ) -> Tuple[int, Dict[str, bool], Change]:
+    """Marca episódios como vistos. Se o anime não estiver na lista, entra em Assistindo."""
+    anime = get_anime_row(conn, anime_id)
+    if not anime:
+        raise StoreError("Anime não encontrado.", 404)
+    total = anime["episodes"]
+    try:
+        nums = sorted({int(n) for n in numbers})
+    except (TypeError, ValueError):
+        raise StoreError("Episódio inválido.")
+    if not nums or nums[0] < 1:
+        raise StoreError("Episódio inválido.")
+    if total and nums[-1] > total:
+        raise StoreError(f"Esse anime tem {total} episódios.")
+    watched_on = parse_watched_on(watched_on)
+    rating_halves = parse_rating(rating)
+    entry = get_entry_by_anime(conn, anime_id, profile_id)
+    change = Change(anime_id, entry, profile_id)
+    flags: Dict[str, bool] = {}
+    if not entry:
+        entry_id = create_entry(conn, anime_id, "watching", profile_id=profile_id, change=change)
+        flags["added"] = True
+    else:
+        entry_id = entry["id"]
+    active = {r["episode"] for r in _active_watches(conn, anime_id, profile_id)}
+    _insert_watches(conn, anime_id, [n for n in nums if n not in active], watched_on, change, profile_id,
+                    rating_halves)
+    flags.update(update_entry(conn, entry_id, {}, profile_id, change=change, sync_only=True))
+    return entry_id, flags, change
+
+
+def delete_watch(conn: sqlite3.Connection, watch_id: int, profile_id: int = config.DEFAULT_PROFILE_ID
+                 ) -> Tuple[int, Dict[str, bool], Change]:
+    """Desmarca um episódio (ou apaga um registro antigo do Diário)."""
+    row = get_watch_row(conn, watch_id, profile_id)
+    if not row:
+        raise StoreError("Esse registro não existe mais.", 404)
+    entry = get_entry_by_anime(conn, row["anime_id"], profile_id)
+    change = Change(row["anime_id"], entry, profile_id)
+    _delete_watches(conn, [row], change)
+    flags: Dict[str, bool] = {}
+    if entry and row["active"]:
+        flags = update_entry(conn, entry["id"], {}, profile_id, change=change, sync_only=True)
+    return row["anime_id"], flags, change
+
+
+def edit_watch(conn: sqlite3.Connection, watch_id: int, patch: Dict[str, Any],
+               profile_id: int = config.DEFAULT_PROFILE_ID) -> Dict[str, Any]:
+    """Troca a data ou a nota de um episódio visto."""
+    row = get_watch_row(conn, watch_id, profile_id)
+    if not row:
+        raise StoreError("Esse registro não existe mais.", 404)
+    watched_on = parse_watched_on(patch["watchedOn"]) if "watchedOn" in patch else row["watched_on"]
+    rating = parse_rating(patch.get("rating")) if "rating" in patch else row["rating"]
+    conn.execute("UPDATE watches SET watched_on = ?, rating = ? WHERE id = ?", (watched_on, rating, row["id"]))
+    return watch_to_api(get_watch_row(conn, watch_id, profile_id))
+
+
+def apply_undo(conn: sqlite3.Connection, token: Any) -> int:
+    """Desfaz uma ação usando o registro devolvido por ela. Devolve o ID do anime."""
+    if not isinstance(token, dict) or token.get("v") != 1:
+        raise StoreError("Não deu para desfazer.")
+    try:
+        aid = int(token["animeId"])
+        pid = int(token.get("profileId") or config.DEFAULT_PROFILE_ID)
+        added = [int(x) for x in token.get("added") or []]
+        archived = [int(x) for x in token.get("archived") or []]
+        events = [int(x) for x in token.get("events") or []]
+        removed = list(token.get("removed") or [])
+    except (KeyError, TypeError, ValueError):
+        raise StoreError("Não deu para desfazer.")
+    try:
+        for wid in added:
+            conn.execute("DELETE FROM watches WHERE id = ? AND anime_id = ? AND profile_id = ?", (wid, aid, pid))
+        for r in removed:
+            if not isinstance(r, dict) or int(r.get("anime_id", -1)) != aid:
+                continue
+            conn.execute(
+                "INSERT OR IGNORE INTO watches (id, profile_id, anime_id, episode, watched_on, rating, active, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (int(r["id"]), pid, aid, int(r["episode"]), r.get("watched_on"), r.get("rating"),
+                 1 if r.get("active") else 0, r.get("created_at") or now_iso()),
+            )
+        for wid in archived:
+            conn.execute("UPDATE OR IGNORE watches SET active = 1 WHERE id = ? AND anime_id = ? AND profile_id = ?",
+                         (wid, aid, pid))
+        for eid in events:
+            conn.execute("DELETE FROM events WHERE id = ? AND anime_id = ?", (eid, aid))
+        before = token.get("entryBefore")
+        if before is None:
+            conn.execute("DELETE FROM entries WHERE profile_id = ? AND anime_id = ?", (pid, aid))
+        else:
+            if not isinstance(before, dict) or int(before.get("anime_id", -1)) != aid:
+                raise StoreError("Não deu para desfazer.")
+            conn.execute("DELETE FROM entries WHERE profile_id = ? AND anime_id = ? AND id != ?",
+                         (pid, aid, int(before["id"])))
+            conn.execute(
+                """INSERT OR REPLACE INTO entries (id, profile_id, anime_id, status, progress, rating, created_at,
+                                                   updated_at, started_at, completed_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (int(before["id"]), pid, aid, before["status"], int(before.get("progress") or 0),
+                 before.get("rating"), before["created_at"], before["updated_at"],
+                 before.get("started_at"), before.get("completed_at")),
+            )
+    except (sqlite3.IntegrityError, KeyError, TypeError, ValueError):
+        raise StoreError("Não deu para desfazer.")
+    return aid
 
 
 def list_events(conn: sqlite3.Connection, anime_id: int, profile_id: int = config.DEFAULT_PROFILE_ID,
@@ -559,6 +1040,47 @@ def list_events(conn: sqlite3.Connection, anime_id: int, profile_id: int = confi
         {"id": r["id"], "kind": r["kind"], "data": _loads(r["data"], None), "createdAt": r["created_at"]}
         for r in rows
     ]
+
+
+# --------------------------------------------------------------------------
+# Diário
+# --------------------------------------------------------------------------
+
+def list_diary(conn: sqlite3.Connection, profile_id: int = config.DEFAULT_PROFILE_ID, *,
+               limit: int = 500, offset: int = 0) -> Tuple[List[Dict[str, Any]], bool]:
+    rows = conn.execute(
+        """SELECT w.*, a.title_romaji, a.title_english, a.title_native, a.cover_url, a.cover_color,
+                  a.format, a.episodes AS total_episodes, a.duration, a.season_number,
+                  ep.title AS episode_title
+           FROM watches w
+           JOIN anime a ON a.id = w.anime_id
+           LEFT JOIN episodes ep ON ep.anime_id = w.anime_id AND ep.number = w.episode
+           WHERE w.profile_id = ? AND w.watched_on IS NOT NULL
+           ORDER BY w.watched_on DESC, w.id DESC
+           LIMIT ? OFFSET ?""",
+        (profile_id, int(limit) + 1, int(offset)),
+    ).fetchall()
+    items = []
+    for r in rows[:limit]:
+        aid = r["anime_id"]
+        items.append({
+            **watch_to_api(r),
+            "episodeTitle": r["episode_title"],
+            "anime": {
+                "id": aid,
+                "title": {"romaji": r["title_romaji"], "english": r["title_english"], "native": r["title_native"]},
+                "cover": {
+                    "url": r["cover_url"],
+                    "color": r["cover_color"],
+                    "local": f"/covers/{aid}" if aid > 0 and r["cover_url"] else None,
+                },
+                "format": r["format"],
+                "episodes": r["total_episodes"],
+                "duration": r["duration"],
+                "seasonNumber": r["season_number"],
+            },
+        })
+    return items, len(rows) > limit
 
 
 # --------------------------------------------------------------------------
@@ -599,12 +1121,25 @@ def library_cover_targets(conn: sqlite3.Connection) -> List[Tuple[int, str]]:
     return [(r["id"], r["cover_url"]) for r in rows]
 
 
+def franchise_pending_ids(conn: sqlite3.Connection, profile_id: int = config.DEFAULT_PROFILE_ID) -> List[int]:
+    """Animes da lista que ainda não têm o número da temporada calculado."""
+    rows = conn.execute(
+        """SELECT a.id FROM anime a JOIN entries e ON e.anime_id = a.id
+           WHERE e.profile_id = ? AND a.id > 0 AND a.seed_query IS NULL AND a.franchise_checked_at IS NULL
+           ORDER BY CASE e.status WHEN 'watching' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END, e.updated_at DESC""",
+        (profile_id,),
+    ).fetchall()
+    return [r["id"] for r in rows]
+
+
 # --------------------------------------------------------------------------
 # Backup: exportar e importar
 # --------------------------------------------------------------------------
 
 def export_all(conn: sqlite3.Connection) -> Dict[str, Any]:
-    anime_rows = [dict(r) for r in conn.execute("SELECT * FROM anime WHERE id IN (SELECT anime_id FROM entries)")]
+    anime_rows = [dict(r) for r in conn.execute(
+        "SELECT * FROM anime WHERE id IN (SELECT anime_id FROM entries UNION SELECT anime_id FROM watches)"
+    )]
     for a in anime_rows:
         for col in JSON_COLUMNS:
             a[col] = _loads(a.get(col), None)
@@ -625,6 +1160,12 @@ def export_all(conn: sqlite3.Connection) -> Dict[str, Any]:
             "started_at": e["started_at"],
             "completed_at": e["completed_at"],
         })
+    watches = [
+        {"profile_id": r["profile_id"], "anime_id": r["anime_id"], "episode": r["episode"],
+         "watched_on": r["watched_on"], "rating": _rating_to_api(r["rating"]), "active": bool(r["active"]),
+         "created_at": r["created_at"]}
+        for r in conn.execute("SELECT * FROM watches ORDER BY id")
+    ]
     events = [
         {"profile_id": r["profile_id"], "anime_id": r["anime_id"], "kind": r["kind"],
          "data": _loads(r["data"], None), "created_at": r["created_at"]}
@@ -638,6 +1179,7 @@ def export_all(conn: sqlite3.Connection) -> Dict[str, Any]:
         "exportedAt": now_iso(),
         "profiles": profiles,
         "entries": entries,
+        "watches": watches,
         "events": events,
         "anime": anime_rows,
     }
@@ -650,7 +1192,7 @@ def import_all(conn: sqlite3.Connection, payload: Dict[str, Any]) -> Dict[str, i
     """
     if not isinstance(payload, dict) or not isinstance(payload.get("entries"), list):
         raise StoreError("Arquivo de backup inválido.")
-    counts = {"added": 0, "updated": 0, "skipped": 0, "anime": 0, "events": 0}
+    counts = {"added": 0, "updated": 0, "skipped": 0, "anime": 0, "events": 0, "watches": 0}
 
     for p in payload.get("profiles") or []:
         if isinstance(p, dict) and isinstance(p.get("id"), int) and p.get("name"):
@@ -708,6 +1250,35 @@ def import_all(conn: sqlite3.Connection, payload: Dict[str, Any]) -> Dict[str, i
             )
             counts["added"] += 1
 
+    existing_watches = {
+        (r["profile_id"], r["anime_id"], r["episode"], r["watched_on"], r["created_at"])
+        for r in conn.execute("SELECT profile_id, anime_id, episode, watched_on, created_at FROM watches")
+    }
+    for w in payload.get("watches") or []:
+        try:
+            key = (int(w.get("profile_id") or 1), int(w["anime_id"]), int(w["episode"]),
+                   w.get("watched_on") or None, str(w["created_at"]))
+            rating = parse_rating(w.get("rating"))
+            if key[3] is not None:
+                parse_watched_on(key[3])
+        except (KeyError, TypeError, ValueError, StoreError):
+            continue
+        if key in existing_watches or key[2] < 1 or not get_anime_row(conn, key[1]):
+            continue
+        active = 1 if w.get("active", True) else 0
+        if active and conn.execute(
+            "SELECT 1 FROM watches WHERE profile_id = ? AND anime_id = ? AND episode = ? AND active = 1",
+            key[:3],
+        ).fetchone():
+            active = 0
+        conn.execute(
+            "INSERT INTO watches (profile_id, anime_id, episode, watched_on, rating, active, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (key[0], key[1], key[2], key[3], rating, active, key[4]),
+        )
+        existing_watches.add(key)
+        counts["watches"] += 1
+
     existing_events = {
         (r["profile_id"], r["anime_id"], r["kind"], r["created_at"], r["data"])
         for r in conn.execute("SELECT profile_id, anime_id, kind, created_at, data FROM events")
@@ -725,4 +1296,15 @@ def import_all(conn: sqlite3.Connection, payload: Dict[str, Any]) -> Dict[str, i
                      (key[0], key[1], key[2], key[4], key[3]))
         existing_events.add(key)
         counts["events"] += 1
+
+    # Progresso e episódios marcados precisam bater (backups antigos não têm episódios).
+    backfill_watches(conn)
+    conn.execute(
+        """UPDATE entries SET progress = (
+               SELECT COUNT(*) FROM watches w
+               WHERE w.profile_id = entries.profile_id AND w.anime_id = entries.anime_id AND w.active = 1)
+           WHERE progress < (
+               SELECT COUNT(*) FROM watches w
+               WHERE w.profile_id = entries.profile_id AND w.anime_id = entries.anime_id AND w.active = 1)"""
+    )
     return counts

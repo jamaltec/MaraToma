@@ -45,8 +45,12 @@ O endereço também aparece na janela preta, na linha "No celular".
 - **Assistindo**: aperte **+1** a cada episódio. No último, ele vai sozinho para Assistidos. 🎉
 - **Na fila**: o que você quer ver depois. Dar +1 num anime da fila leva ele para Assistindo.
 - **Assistidos**: toque na capa para dar nota (de meia a 5 estrelas; dá para arrastar o dedo).
+- **Diário**: cada episódio que você marca aparece aqui com a data, separado por mês. Toque numa linha para trocar a data ou dar nota ao episódio.
+- **Episódios e temporadas**: toque na capa de um anime. Em cima ficam as abas **T1, T2, T3…** e **Extras** (filmes, OVAs). Embaixo, a lista de episódios: toque no círculo para marcar. **Marcar T1 como vista** marca a temporada inteira.
 - **Buscar**: digite o nome na barra de cima e toque em **Fila**, **Assistindo** ou **Já vi**.
 - Errou? Quase tudo tem **Desfazer** na mensagem que aparece embaixo.
+
+> Os animes que você já tinha como Assistidos antes da versão 0.2 contam como vistos, mas não entram no Diário (não sabemos a data). Os títulos dos episódios vêm do [Kitsu](https://kitsu.io) (em inglês).
 
 ---
 
@@ -54,8 +58,9 @@ O endereço também aparece na janela preta, na linha "No celular".
 
 Tudo fica na pasta **`data`**, ao lado do `Iniciar Maratona.bat`:
 
-- `data/maratona.db`: a sua lista (o arquivo mais importante)
+- `data/maratona.db`: a sua lista e o Diário (o arquivo mais importante)
 - `data/covers/`: capas guardadas (para abrir rápido e sem internet)
+- `data/backups/`: cópia automática do banco feita antes de cada atualização do Maratona
 
 **Backup:** ⋯ → **Exportar backup** baixa um arquivo `.json`. Para recuperar: ⋯ → **Importar backup**. Importar não apaga nada: junta com a lista atual.
 
@@ -94,4 +99,4 @@ O Maratona tenta sozinho as próximas portas (8766, 8767…). O endereço certo 
 - Testar sem internet: `python server/app.py --mock tests/fixtures/anilist_mock.json --data-dir data-teste --no-browser`
 - Testes: `python -m unittest discover -s tests -v`
 - API REST em `/api/...` (lista em `CONTINUAR.md`)
-- Dados de anime: [AniList](https://anilist.co) (API GraphQL pública)
+- Dados de anime: [AniList](https://anilist.co) (API GraphQL pública). Títulos dos episódios: [Kitsu](https://kitsu.io), com o [Jikan/MyAnimeList](https://jikan.moe) de reserva

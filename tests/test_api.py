@@ -20,8 +20,10 @@ import config  # noqa: E402
 import library  # noqa: E402
 import store  # noqa: E402
 from anilist import MockAniListClient  # noqa: E402
+from episode_titles import MockEpisodeTitles  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "anilist_mock.json"
+EPISODES = ROOT / "tests" / "fixtures" / "episodes_mock.json"
 
 
 class ApiTest(unittest.TestCase):
@@ -34,7 +36,7 @@ class ApiTest(unittest.TestCase):
         cls._old_download = library.download_cover
         library.download_cover = lambda *a, **k: None
         store.init_db(seed=True)
-        app.LIB = library.Library(MockAniListClient(str(FIXTURE)))
+        app.LIB = library.Library(MockAniListClient(str(FIXTURE)), MockEpisodeTitles(str(EPISODES)))
         cls.httpd = app.Server(("127.0.0.1", 0), app.Handler)
         cls.port = cls.httpd.server_address[1]
         app.STATE["port"] = cls.port
@@ -42,9 +44,11 @@ class ApiTest(unittest.TestCase):
         cls.thread.start()
         app.LIB.sync.trigger()
         app.LIB.sync.wait(15)
+        app.LIB.wait_franchises(15)
 
     @classmethod
     def tearDownClass(cls):
+        app.LIB.wait_franchises(15)
         cls.httpd.shutdown()
         cls.httpd.server_close()
         library.download_cover = cls._old_download
@@ -190,6 +194,70 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/nao-existe")[0], 404)
         self.assertEqual(self.call("PUT", "/api/library", {})[0], 405)
         self.assertEqual(self.call("POST", "/api/library", {})[0], 405)
+
+    def test_seasons_resolved_after_sync(self):
+        _, data = self.call("GET", "/api/library")
+        by_id = {e["animeId"]: e for e in data["entries"]}
+        self.assertEqual(by_id[105636]["anime"]["seasonNumber"], 1)
+        self.assertEqual(by_id[116589]["anime"]["seasonNumber"], 1)
+
+    def test_episodes_and_franchise_routes(self):
+        status, data = self.call("GET", "/api/anime/105636/episodes")
+        self.assertEqual(status, 200)
+        self.assertEqual((data["total"], len(data["items"])), (12, 12))
+        self.assertEqual(data["items"][0]["title"], "Cabeça de Lagarto")
+        status, data = self.call("GET", "/api/anime/105636/franchise")
+        self.assertEqual(status, 200)
+        self.assertEqual([s["number"] for s in data["seasons"]], [1, 2, 3])
+        self.assertEqual(data["seasons"][1]["id"], 173172)
+        self.assertEqual(self.call("GET", "/api/anime/424242/episodes")[0], 404)
+        self.assertEqual(self.call("GET", "/api/anime/424242/franchise")[0], 404)
+
+    def test_watches_diary_and_undo(self):
+        # Chainsaw Man não está na lista: marcar episódio já coloca em Assistindo.
+        status, res = self.call("POST", "/api/anime/127230/watches", {"episodes": [1, 2], "watchedOn": "2026-12-01"})
+        self.assertEqual(status, 200)
+        self.assertTrue(res["flags"].get("added"))
+        self.assertEqual((res["entry"]["status"], res["entry"]["progress"]), ("watching", 2))
+        first_undo = res["undo"]
+
+        _, diary = self.call("GET", "/api/diary")
+        mine = [i for i in diary["items"] if i["animeId"] == 127230]
+        self.assertEqual([i["episode"] for i in mine], [2, 1])
+        self.assertEqual(mine[0]["anime"]["title"]["english"], "Chainsaw Man")
+
+        wid = mine[0]["id"]
+        status, res = self.call("PATCH", f"/api/watches/{wid}", {"rating": 4.5, "watchedOn": "2026-11-20"})
+        self.assertEqual((status, res["watch"]["rating"], res["watch"]["watchedOn"]), (200, 4.5, "2026-11-20"))
+        self.assertEqual(self.call("PATCH", f"/api/watches/{wid}", {"watchedOn": "ontem"})[0], 400)
+
+        status, res = self.call("DELETE", f"/api/watches/{wid}")
+        self.assertEqual((status, res["entry"]["progress"]), (200, 1))
+        status, res = self.call("POST", "/api/undo", {"token": res["undo"]})
+        self.assertEqual((status, res["entry"]["progress"]), (200, 2))
+
+        status, res = self.call("POST", "/api/undo", {"token": first_undo})
+        self.assertEqual(status, 200)
+        self.assertIsNone(res["entry"])
+        _, diary = self.call("GET", "/api/diary")
+        self.assertFalse([i for i in diary["items"] if i["animeId"] == 127230])
+
+    def test_watches_validation(self):
+        self.assertEqual(self.call("POST", "/api/anime/127230/watches", {"episodes": []})[0], 400)
+        self.assertEqual(self.call("POST", "/api/anime/127230/watches", {"episodes": [13]})[0], 400)
+        self.assertEqual(self.call("POST", "/api/anime/127230/watches",
+                                   {"episodes": [1], "watchedOn": "2099-01-01"})[0], 400)
+        self.assertEqual(self.call("POST", "/api/undo", {"token": "lixo"})[0], 400)
+        self.assertEqual(self.call("DELETE", "/api/watches/999999")[0], 404)
+        self.assertIsNone(self.entry_for(127230))
+
+    def test_entry_undo_token(self):
+        entry = self.entry_for(790)
+        status, res = self.call("PATCH", f"/api/entries/{entry['id']}", {"progressDelta": 3})
+        self.assertEqual(res["entry"]["progress"], entry["progress"] + 3)
+        status, res = self.call("POST", "/api/undo", {"token": res["undo"]})
+        self.assertEqual(status, 200)
+        self.assertEqual((res["entry"]["status"], res["entry"]["progress"]), (entry["status"], entry["progress"]))
 
     def test_cover_missing_is_404(self):
         # Download desligado nos testes: sem capa em cache -> 404 (o front usa a URL do AniList).

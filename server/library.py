@@ -10,17 +10,24 @@ import hashlib
 import json
 import os
 import threading
+import time
 import traceback
 import urllib.request
 import uuid
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import anilist
 import config
 import store
 from anilist import AniListError
+from episode_titles import EpisodeSourceError
+
+# Formatos que contam como temporada (T1, T2...). O resto vai para "Extras".
+SEASON_FORMATS = {"TV", "TV_SHORT", "ONA"}
+CHAIN_RELATIONS = {"PREQUEL", "SEQUEL"}
+EXTRA_RELATIONS = {"SIDE_STORY", "SUMMARY"}
 
 IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
 MAX_COVER_BYTES = 8 * 1024 * 1024
@@ -91,6 +98,7 @@ def download_cover(anime_id: int, url: Optional[str], timeout: int = 10) -> Opti
 class SyncManager:
     def __init__(self, client):
         self.client = client
+        self.on_done: Optional[Callable[[], None]] = None
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._again = False
@@ -148,6 +156,11 @@ class SyncManager:
                     force = False
                     continue
                 self._again = False
+                if error is None and self.on_done:
+                    try:
+                        self.on_done()  # só agenda outra thread; não bloqueia
+                    except Exception:
+                        traceback.print_exc()
                 self._state["running"] = False
             if error:
                 print(f"  [AniList] {error}")
@@ -244,11 +257,19 @@ class SyncManager:
 class Library:
     SEARCH_CACHE_SIZE = 400
 
-    def __init__(self, client):
+    EPISODES_REFRESH_DAYS = 30      # títulos de animes finalizados
+    EPISODES_REFRESH_HOURS = 12     # animes em lançamento
+    FRANCHISE_MAX_NODES = 30
+
+    def __init__(self, client, titles=None):
         self.client = client
+        self.titles = titles
         self.sync = SyncManager(client)
+        self.sync.on_done = self.resolve_franchises_background
         self._search_cache: "OrderedDict[int, Dict[str, Any]]" = OrderedDict()
         self._cache_lock = threading.Lock()
+        self._franchise_thread: Optional[threading.Thread] = None
+        self._franchise_lock = threading.Lock()
 
     def search(self, text: str) -> List[Dict[str, Any]]:
         results = self.client.search(text, limit=20)
@@ -308,3 +329,201 @@ class Library:
             store.upsert_anime(conn, media, mark_fetched=True)
             row = store.get_anime_row(conn, anime_id)
         return row, None
+
+    # ---- episódios ----
+
+    def _episodes_stale(self, row) -> bool:
+        fetched = row["episodes_fetched_at"]
+        if not fetched:
+            return True
+        if row["status"] in ("RELEASING", "NOT_YET_RELEASED"):
+            return fetched < store.iso_ago(hours=self.EPISODES_REFRESH_HOURS)
+        return fetched < store.iso_ago(days=self.EPISODES_REFRESH_DAYS)
+
+    def episodes(self, anime_id: int) -> Optional[Dict[str, Any]]:
+        """Lista de episódios (número, título, data) com o que você já viu."""
+        with store.db() as conn:
+            row = store.get_anime_row(conn, anime_id)
+        if row is None:
+            return None
+        warning = None
+        confirmed = anime_id > 0 and not row["seed_query"]
+        if confirmed and self.titles is not None and self._episodes_stale(row):
+            try:
+                items, source = self.titles.episodes(anime_id, row["id_mal"], row["episodes"])
+            except EpisodeSourceError as exc:
+                warning = exc.message
+            else:
+                with store.db() as conn:
+                    store.replace_episodes(conn, anime_id, items, source)
+        with store.db() as conn:
+            row = store.get_anime_row(conn, anime_id)
+            ep_rows = store.get_episode_rows(conn, anime_id)
+            watches = store.watches_for_anime(conn, anime_id)
+            entry = store.get_entry_api_by_anime(conn, anime_id)
+
+        total = row["episodes"]
+        airing = store._loads(row["next_airing"], None)
+        next_ep = airing.get("episode") if isinstance(airing, dict) else None
+        by_number = {r["number"]: r for r in ep_rows}
+        watch_by = {w["episode"]: w for w in watches}
+        if total:
+            last = total
+        else:
+            last = max((next_ep - 1) if next_ep else 0, max(by_number, default=0), max(watch_by, default=0))
+            if next_ep and next_ep > last:
+                last = next_ep  # mostra o próximo, ainda sem data de estreia passada
+        items = []
+        for n in range(1, min(last, 3000) + 1):
+            ep = by_number.get(n)
+            items.append({
+                "number": n,
+                "title": ep["title"] if ep else None,
+                "titleJapanese": ep["title_japanese"] if ep else None,
+                "aired": ep["aired"] if ep else None,
+                "filler": bool(ep["filler"]) if ep else False,
+                "recap": bool(ep["recap"]) if ep else False,
+                "notAired": bool(next_ep and n >= next_ep),
+                "airingAt": airing.get("airingAt") if (next_ep and n == next_ep) else None,
+                "watch": watch_by.get(n),
+            })
+        return {
+            "animeId": anime_id,
+            "total": total,
+            "items": items,
+            "source": row["episodes_source"],
+            "warning": warning,
+            "entry": entry,
+        }
+
+    # ---- temporadas (franquia) ----
+
+    def franchise(self, anime_id: int, throttle: float = 0.0) -> Dict[str, Any]:
+        """Monta T1, T2... e Extras seguindo as relações "anterior/continuação" do AniList."""
+        stale_before = store.iso_ago(days=config.REFRESH_RELATIONS_DAYS)
+        rows: Dict[int, Any] = {}
+        edges: Dict[int, Dict[str, Any]] = {}
+        seen = {anime_id}
+        frontier = [anime_id]
+        warning = None
+        while frontier:
+            with store.db() as conn:
+                for i in frontier:
+                    rows[i] = store.get_anime_row(conn, i)
+            need = [
+                i for i in frontier
+                if i > 0
+                and not (rows[i] is not None and rows[i]["seed_query"])
+                and (rows[i] is None or not rows[i]["relations_fetched_at"] or rows[i]["relations_fetched_at"] < stale_before)
+            ]
+            if need and warning is None:
+                found = None
+                try:
+                    found = self.client.fetch_many_detail(need)
+                except AniListError as exc:
+                    warning = exc.message
+                if found is not None:
+                    with store.db() as conn:
+                        for media in found.values():
+                            store.upsert_anime(conn, media, mark_fetched=True)
+                        for i in need:
+                            if i not in found and rows.get(i) is not None:
+                                conn.execute(
+                                    "UPDATE anime SET relations = COALESCE(relations, '[]'), relations_fetched_at = ? "
+                                    "WHERE id = ?", (store.now_iso(), i))
+                        for i in need:
+                            rows[i] = store.get_anime_row(conn, i)
+                    if throttle:
+                        time.sleep(throttle)
+            nxt = []
+            for i in frontier:
+                row = rows.get(i)
+                for rel in (store._loads(row["relations"], []) if row is not None else []) or []:
+                    rid = rel.get("id") if isinstance(rel, dict) else None
+                    if not isinstance(rid, int):
+                        continue
+                    edges.setdefault(rid, rel)
+                    if (rel.get("relation") in CHAIN_RELATIONS and rid not in seen
+                            and len(seen) < self.FRANCHISE_MAX_NODES):
+                        seen.add(rid)
+                        nxt.append(rid)
+            frontier = nxt
+
+        def summary(aid: int) -> Dict[str, Any]:
+            row = rows.get(aid)
+            if row is not None and (row["title_romaji"] or row["title_english"]):
+                a = store.anime_to_api(row)
+                return {k: a[k] for k in ("id", "title", "format", "episodes", "seasonYear", "status", "cover",
+                                          "startDate")}
+            rel = edges.get(aid) or {}
+            return {
+                "id": aid,
+                "title": {"romaji": rel.get("title_romaji"), "english": rel.get("title_english"),
+                          "native": rel.get("title_native")},
+                "format": rel.get("format"),
+                "episodes": rel.get("episodes"),
+                "seasonYear": rel.get("season_year"),
+                "status": rel.get("status"),
+                "cover": {"url": rel.get("cover_url"), "color": rel.get("cover_color"), "local": None},
+                "startDate": rel.get("start_date"),
+            }
+
+        def order(m: Dict[str, Any]):
+            start = m.get("startDate") or (str(m["seasonYear"]) if m.get("seasonYear") else "9999")
+            return (start, m["id"])
+
+        members = sorted((summary(i) for i in seen), key=order)
+        # Continuação anunciada ainda sem formato definido conta como próxima temporada.
+        is_season = lambda m: m.get("format") in SEASON_FORMATS or not m.get("format")  # noqa: E731
+        seasons = [m for m in members if is_season(m)]
+        extras = [m for m in members if not is_season(m)]
+        known = {m["id"] for m in members}
+        for s in seasons:
+            row = rows.get(s["id"])
+            for rel in (store._loads(row["relations"], []) if row is not None else []) or []:
+                rid = rel.get("id") if isinstance(rel, dict) else None
+                if isinstance(rid, int) and rel.get("relation") in EXTRA_RELATIONS and rid not in known:
+                    known.add(rid)
+                    extras.append(summary(rid))
+        extras.sort(key=order)
+        for index, s in enumerate(seasons):
+            s["number"] = index + 1
+        for e in extras:
+            e["relation"] = (edges.get(e["id"]) or {}).get("relation")
+        with store.db() as conn:
+            if warning is None:
+                store.save_franchise(conn, [s["id"] for s in seasons], [m["id"] for m in members])
+            status_map = store.library_status_map(conn, [m["id"] for m in seasons + extras])
+        for m in seasons + extras:
+            m["entry"] = status_map.get(m["id"])
+        return {"animeId": anime_id, "seasons": seasons, "extras": extras, "warning": warning}
+
+    def resolve_franchises_background(self) -> None:
+        """Calcula T1/T2... dos animes da lista aos poucos (sem estourar o limite do AniList)."""
+        with self._franchise_lock:
+            if self._franchise_thread and self._franchise_thread.is_alive():
+                return
+            thread = threading.Thread(target=self._resolve_franchises, name="maratona-temporadas", daemon=True)
+            self._franchise_thread = thread
+            thread.start()
+
+    def _resolve_franchises(self) -> None:
+        throttle = 0.0 if getattr(self.client, "mode", "") == "mock" else 2.5
+        try:
+            with store.db() as conn:
+                ids = store.franchise_pending_ids(conn)
+            for aid in ids:
+                with store.db() as conn:
+                    row = store.get_anime_row(conn, aid)
+                if row is None or row["franchise_checked_at"]:
+                    continue  # já calculado junto com outra temporada
+                result = self.franchise(aid, throttle=throttle)
+                if result.get("warning"):
+                    break  # sem internet ou limite do AniList: tenta de novo na próxima vez
+        except Exception:
+            traceback.print_exc()
+
+    def wait_franchises(self, timeout: Optional[float] = None) -> None:
+        thread = self._franchise_thread
+        if thread is not None:
+            thread.join(timeout)

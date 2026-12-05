@@ -8,8 +8,9 @@ data-*/
 __pycache__/
 *.pyc
 
-# Editores e sistema
+# Editores, Claude Code e sistema
 .vscode/
 .idea/
+.claude/
 Thumbs.db
 desktop.ini

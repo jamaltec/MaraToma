@@ -5,91 +5,107 @@ Cole este arquivo no Claude Code / Codex: "Leia CONTINUAR.md e continue o projet
 ## O que é
 Rastreador de animes no estilo Letterboxd, para rodar num PC com Windows e abrir no celular pela rede de casa.
 O plano é que vire app ou site hospedado no futuro, então a API REST já está separada do front.
+Repositório: https://github.com/jamaltec/MaraToma (tags `v0.1` e `v0.2`).
 
 ## Decisões já tomadas (pelo usuário)
 - Dados: **AniList automático** (API GraphQL pública, sem chave): capas, sinopse, episódios e busca para adicionar qualquer anime.
-- Abas: **Assistindo**, **Na fila**, **Assistidos**.
-- Recursos da v1: **progresso de episódios** (botão +1) e **nota com estrelas** (0,5 a 5, meias estrelas). Sem review por enquanto.
+- Abas: **Assistindo**, **Na fila**, **Assistidos** e **Diário**.
+- v0.1: **progresso de episódios** (botão +1) e **nota com estrelas** (0,5 a 5, meias estrelas). Sem review por enquanto.
+- v0.2 (temporadas e Diário):
+  - **Um card por temporada** na grade. Cada temporada é um anime separado no AniList. Na tela do anime, as temporadas viram abas **T1, T2…**, mais uma aba **Extras** (filmes, OVAs, especiais).
+  - **Cada episódio individual**, com título. O usuário pediu títulos do MAL, mas a API Jikan não responde desta rede. Por isso o **Kitsu** é a fonte principal e o Jikan fica de reserva.
+  - **Marcar a temporada inteira** cria **uma linha por episódio** no Diário.
+  - O **Diário** é parecido com o do Letterboxd: agrupado por mês, com ícone de calendário. Cada linha tem a capa com selo verde "E10", o título em negrito, "T4 E10 · título do episódio", as estrelas em verde e a data. Dá para editar a data e dar nota por episódio.
+- Padrões que escolhi e avisei o usuário (dá para mudar):
+  - Ao marcar um episódio pulando outros, aparece a pergunta "Marcar também os eps 1 a 6?".
+  - Os animes que já estavam como Assistidos na v0.1 contam como vistos, sem data, e por isso não entram no Diário.
+  - Ainda não há reassistir nem comentário.
+  - O número da temporada vem da cadeia anterior/continuação do AniList.
 - Servidor: **PC com Windows**. Python 3.8+ **só com a biblioteca padrão**, nada de pip.
 - Idioma da interface: português (Brasil). O usuário tem TDAH: telas diretas, uma próxima ação óbvia e vitórias visíveis.
 
-## Pronto e testado (simulação do AniList, sem internet)
+## Arquivos
 | Arquivo | O que faz |
 |---|---|
-| `server/config.py` | constantes (porta 8765, pastas, prazos de atualização) |
-| `server/anilist.py` | cliente GraphQL real e `MockAniListClient`, normalização, comparação de títulos (`is_good_match`, `pick_best`) |
-| `server/seed_data.py` | os 14 animes iniciais (ver abaixo) |
-| `server/store.py` | SQLite (tabelas meta/profiles/anime/entries/events), regras da lista em `compute_update`, export/import |
-| `server/library.py` | sincronização em segundo plano (confirma seeds por ID → ID do MAL → busca), cache de capas em `data/covers`, cache de busca |
-| `server/app.py` | servidor HTTP (ThreadingHTTPServer), rotas da API, arquivos estáticos de `web/` com MIME fixo (o registro do Windows às vezes manda .js como text/plain), CSP, porta livre automática, IP da rede no console, abre o navegador |
-| `web/js/util.js` | rótulos em português (status, formatos, gêneros), formatação de tempo ("~9h"), estrelas, datas, ícones SVG |
-| `web/js/api.js` | cliente `fetch` da API |
-| `web/js/qr.js` | gerador de QR Code próprio (versões 1 a 10, nível M); **10 de 10 códigos decodificados no teste com OpenCV** |
-| `tests/fixtures/anilist_mock.json` | 18 animes simulados no formato do AniList |
-| `web/index.html` | casca da página: topo (logo, busca, ⋯), abas, estatísticas, grade, camadas de detalhe e menu. Sem script inline |
-| `web/css/app.css` | tema escuro, celular primeiro (grade de 3 capas 2:3; 4/5/6 colunas em telas maiores); bottom sheet no celular e modal a partir de 720px |
+| `server/config.py` | constantes (porta 8765, pastas, prazos de atualização, versão) |
+| `server/anilist.py` | cliente GraphQL real e `MockAniListClient`, normalização, comparação de títulos, `fetch_many_detail` (várias mídias com relações) |
+| `server/episode_titles.py` | títulos e datas de cada episódio: `KitsuClient` (aceita o ID do AniList), `JikanClient` (ID do MAL), `EpisodeTitles` (tenta em ordem), `MockEpisodeTitles` |
+| `server/seed_data.py` | os 14 animes iniciais |
+| `server/store.py` | SQLite **schema v2** (com cópia automática em `data/backups/` antes de migrar), regras da lista, episódios vistos (`watches`), Diário, "Desfazer" com recibo (`Change`), export/import |
+| `server/library.py` | sincronização em segundo plano, cache de capas, `episodes()` (cache dos títulos: 30 dias para finalizados e 12 h para os em lançamento), `franchise()` (monta T1…Tn e Extras), cálculo das temporadas da lista em segundo plano (2,5 s entre consultas) |
+| `server/app.py` | servidor HTTP, rotas, arquivos estáticos com MIME fixo, CSP |
 | `web/js/app.js` | toda a interface (ver "Como o front funciona") |
-| `web/manifest.webmanifest`, `web/icons/` | PWA: svg, 192, 512 e apple-touch 180. Os PNGs saem de `tools/make_icons.py` |
-| `Iniciar Maratona.bat` | CRLF, só ASCII, sem parênteses em blocos. Tenta `py -3`, `python` e `python3` com um teste de versão (isso descarta o atalho da Microsoft Store), checa o zip não extraído e abre python.org se faltar Python |
-| `iniciar.sh` | o mesmo para macOS e Linux |
-| `LEIA-ME.md` | guia curto para o usuário: ligar, Firewall, celular, dados, problemas comuns |
-| `tests/test_store.py`, `tests/test_api.py` | 32 testes `unittest` (regras, banco, backup, API com servidor numa thread e o mock, arquivos estáticos, segurança de caminho). **Todos passando** |
+| `web/js/util.js` | rótulos em português, datas (`formatDay`, `monthLabel`, `todayStr`), `episodeCode` ("T2 E10"), ícones |
+| `web/js/api.js`, `web/js/qr.js` | cliente da API e QR Code próprio |
+| `web/index.html`, `web/css/app.css` | casca da página (sem script inline) e tema escuro, celular primeiro |
+| `tests/` | **63 testes** `unittest` (`test_store`, `test_api`, `test_episodes`) + fixtures `anilist_mock.json` e `episodes_mock.json` (títulos inventados). **Todos passando** |
+| `.claude/launch.json` | servidores de teste para o painel do navegador (não vai para o Git) |
 
 Rodar os testes: `python -m unittest discover -s tests -v`
 
-## Como o front funciona (`web/js/app.js`)
-- Estado único em `state`; tudo é re-renderizado por `renderList()`, `renderResults()`, `renderDetail()` e `renderMenu()`. Os cliques passam por um único listener (`data-action`).
-- **+1**: atualiza a tela na hora e manda `progressDelta: 1`. Os toasts trazem "Desfazer", que manda `{status, progress, rating}` de antes.
-- `flags.completed` dispara confete e um toast com "Dar nota". `flags.started` mostra "foi para Assistindo".
-- **Camadas e botão voltar**: `pushLayer(nome, fechar)` faz `history.pushState`, e `popstate` fecha a camada de cima. As camadas são a busca, o detalhe e o menu. Esc também fecha.
-- **Abas** usam o hash (`#assistindo`, `#fila`, `#assistidos`) com `replaceState`.
-- **Capas**: tenta `/covers/:id`, depois a URL do AniList (`data-fallback`), depois um quadro colorido com o título.
-- **Estrelas**: tocar, arrastar com meia estrela (`touch-action: pan-y`) e teclado (setas, 0 a 5). Tocar na mesma nota tira a nota.
-- **Preferências** (idioma dos títulos e ordenação de cada aba) ficam no `localStorage` do aparelho.
-- A lista recarrega a cada 2,5 s enquanto `sync.running`, e também quando a aba volta a ficar visível.
+## Modelo de dados (v2)
+- `watches`: uma linha por episódio visto, com `episode`, `watched_on` (AAAA-MM-DD ou NULL), `rating` (1 a 10) e `active`.
+  - `entries.progress` é sempre a **contagem de watches ativos**.
+  - `watched_on` NULL quer dizer visto sem data, e por isso fica fora do Diário.
+  - `active=0` é só histórico: voltou para a fila ou saiu da lista, mas tinha data, então continua no Diário.
+- `episodes`: cache dos títulos (`anime_id`, `number`, `title`, `aired`, `filler`, `recap`).
+- `anime.season_number`: T1, T2… (NULL = extra ou ainda não calculado). `franchise_checked_at` marca o que já foi calculado.
+- Regras:
+  - +1 marca o **menor episódio ainda não visto**, com a data de hoje.
+  - −1 desmarca o **último que você marcou**.
+  - `progress=N` deixa os N menores.
+  - Assistido marca o resto. Na fila tira todos da contagem.
+- Desfazer: toda mudança devolve `undo` (um recibo com `entryBefore`, `added`, `removed`, `archived` e `events`), e `POST /api/undo {token}` aplica.
 
-## Testado na interface (com o mock, celular 375px e PC)
-Abas e hash, ordenação, +1 nos cards, concluir com confete, detalhe (status, −/+, estrelas, sinopse, temporadas, histórico), busca e adicionar, "Desfazer", menu, QR com o IP da rede, botão voltar e Esc. Nenhum erro de JavaScript no console.
+## Como o front funciona (`web/js/app.js`)
+- Estado único em `state`. Tudo é re-renderizado por `renderList()`, `renderDiary()`, `renderResults()`, `renderDetail()`, `renderEditor()` e `renderMenu()`. Os cliques passam por um único listener (`data-action`).
+- Camadas com `history.pushState`, para o botão voltar do Android funcionar: busca, detalhe, menu e **editor** (fica por cima do detalhe; data e nota do episódio, ou a pergunta dos episódios pulados). `closeLayerThen()` espera o voltar terminar antes de abrir outra camada.
+- Detalhe:
+  - Abas de temporada (`seasonTabsHtml`). Trocar de aba abre outro anime e reaproveita a franquia já carregada.
+  - Lista de episódios (`episodeListHtml`). Em séries com mais de 60 episódios, o começo já visto fica escondido e a lista mostra 100 por vez.
+- Toasts com "Desfazer" usam o recibo do servidor (`undoAction(res.undo)`).
+- O Diário recarrega quando algo muda (`invalidateDiary()`).
+
+## API (JSON)
+- `GET /api/health`, `GET /api/library`, `GET /api/search?q=`, `GET /api/anime/:id`, `POST /api/sync`, `GET /api/export`, `POST /api/import`, `GET /api/server-info`, `/covers/:id`
+- `POST /api/entries` `{animeId, status, progress?, rating?}` → 201 `{entry, undo}`
+- `PATCH /api/entries/:id` `{status?, progress?, progressDelta?, rating?, watchedOn?}` → `{entry, flags, undo}`
+- `DELETE /api/entries/:id` → `{removed, undo}`
+- `GET /api/anime/:id/episodes` → `{animeId, total, items:[{number, title, aired, filler, recap, notAired, airingAt, watch}], source, warning, entry}`
+- `GET /api/anime/:id/franchise` → `{seasons:[{id, number, title, format, episodes, cover, entry…}], extras:[… relation], warning}`
+- `POST /api/anime/:id/watches` `{episodes:[n…], watchedOn?, rating?}` → `{entry, flags (added/started/completed), watches, undo}`. Se o anime não está na lista, entra em Assistindo.
+- `PATCH /api/watches/:id` `{watchedOn?, rating?}` → `{watch}`; `DELETE /api/watches/:id` → `{animeId, entry, flags, undo}`
+- `GET /api/diary?offset=&limit=` → `{items:[watch + episodeTitle + anime{id,title,cover,format,episodes,duration,seasonNumber}], hasMore, nextOffset}`
+- `POST /api/undo` `{token}` → `{animeId, entry}`
+
+## Testado (05/12/2026)
+- **Mock, no painel do navegador, no PC e no celular (375 px):**
+  - abas T1/T2/T3/Extras
+  - marcar um episódio com a pergunta dos pulados
+  - marcar a temporada inteira, com confete
+  - editor de data e nota
+  - Diário agrupado por mês
+  - desmarcar e "Desfazer"
+  - nenhum erro de JavaScript
+- **Real, numa cópia do banco do usuário:**
+  - migração v1→v2 com backup
+  - títulos do Kitsu em cerca de 0,6 s (Dorohedoro, Made in Abyss, Shinsekai Yori, Attack on Titan)
+  - franquias corretas: Dorohedoro T1–T3, com a T3 anunciada e ainda sem formato; Attack on Titan T1–T6, porque o AniList separa as "Partes"
+- Títulos do Kitsu TODO EM MAIÚSCULAS são corrigidos (`_fix_caps`).
 
 Testar sem internet:
 ```
 python server/app.py --mock tests/fixtures/anilist_mock.json --data-dir data-teste --no-browser
 ```
 
-## API (JSON)
-- `GET /api/health`
-- `GET /api/library` → `{entries:[{id, animeId, status, progress, rating, createdAt, updatedAt, startedAt, completedAt, anime:{id, title:{romaji,english,native}, cover:{url,color,local}, episodes, duration, format, seasonYear, genres, studios, averageScore, siteUrl, fetched, pendingSync}}], sync:{running,lastRun,lastError,notFound}}`
-- `POST /api/entries` `{animeId, status, progress?, rating?}` → 201 `{entry}` (409 se o anime já estiver na lista)
-- `PATCH /api/entries/:id` `{status?, progress?, progressDelta?, rating?}` → `{entry, flags:{started?, completed?}}`
-- `DELETE /api/entries/:id` → `{removed}` (dá para usar no "Desfazer")
-- `GET /api/anime/:id` → `{anime (com description e relations[] anotadas com entry), entry, events[], warning}`
-- `GET /api/search?q=` → `{results:[... , entry]}`
-- `POST /api/sync`, `GET /api/export` (download), `POST /api/import`, `GET /api/server-info` → `{localUrl, lanUrls[]}`
-- `/covers/:animeId` → capa em cache (404 se não houver; o front cai para `cover.url` e depois para um placeholder colorido)
-
-Regras (em `store.compute_update`): +1 num anime da fila leva para Assistindo; chegar no último episódio leva para Assistidos (flag `completed`); marcar Assistido completa o progresso; voltar para a fila zera o progresso; baixar o progresso de um Assistido volta para Assistindo. Nota guardada em meias estrelas (1 a 10).
-
-## Dados iniciais (seed)
-IDs do AniList conferidos: Fool Night 213457, Made in Abyss 97986, Deca-Dence 110353, Tengoku Daimakyou 155783, Dorohedoro Season 2 173172, 86 Part 2 131586.
-Prováveis (com reserva por ID do MAL ou busca): Shinsekai Yori 13125, Ergo Proxy 790, Shingeki no Kyojin 16498, Re:Zero 21355, Dororo 101347, Yakusoku no Neverland 101759, 86 116589.
-Sem ID (resolvidos pela busca): Dorohedoro (MAL 38668), Akudama Drive, Gachiakuta (MAL 59062).
-- Assistindo: Shinsekai Yori (ep 0/25)
-- Na fila: Dorohedoro, Akudama Drive, Ergo Proxy, Deca-Dence, Tengoku Daimakyou (Heavenly Delusion), 86, Made in Abyss
-- Assistidos: Fool Night, Gachiakuta, Attack on Titan, Dororo, Re:Zero, The Promised Neverland (sem nota ainda)
-
 ## Ambiente deste PC
-- Python 3.12.10 instalado em 05/12/2026 pelo winget, no escopo do usuário: `%LOCALAPPDATA%\Programs\Python\Python312\python.exe` e o lançador `py`. Um terminal aberto antes da instalação pode não enxergar o `py` até ser reaberto.
-
-- A rede do PC ("Rede 2", Ethernet) está como **Pública**, e o Firewall já tem regras de entrada liberando o `python.exe` do Python312 no perfil Público. O IP na rede é 192.168.0.27 (pode mudar).
-
-## Testado com o AniList real (05/12/2026)
-- Os 14 seeds foram resolvidos, sem nenhum em `notFound`. Dorohedoro saiu pelo ID do MAL como **105228** (o mock usa 105636), Akudama Drive como 116566 e Gachiakuta como 178025.
-- As 14 capas foram baixadas em `data/covers`. A sinopse e as temporadas do detalhe vêm do AniList (Made in Abyss mostra 3 relacionados).
-- Busca real funcionando. `GET /api/anime/<id de um relacionado>` também funciona, e é o mesmo caminho que o "+ Fila" usa.
-- `Iniciar Maratona.bat --help` acha o Python e roda o servidor.
-- A pasta `data/` já tem o banco com os seeds confirmados. A lista do usuário ainda não foi alterada.
+- Python 3.12.10 (winget, escopo do usuário): `%LOCALAPPDATA%\Programs\Python\Python312\python.exe` e `py`.
+- Git em `C:\Program Files\Git`. Num PowerShell aberto antes da instalação, recarregue o PATH. O `push` precisa de um terminal interativo na primeira vez (Git Credential Manager), e depois fica salvo.
+- A rede do PC ("Rede 2", Ethernet) está como **Pública**, e o Firewall libera o `python.exe` do Python312 no perfil Público. O IP é 192.168.0.27 (pode mudar).
+- O banco real do usuário (`data/maratona.db`) ainda está na v1. Ele migra sozinho para a v2 ao abrir a v0.2, com cópia em `data/backups/`.
 
 ## Falta fazer
-1. **Abrir no celular** pelo QR do menu ⋯. Isso não foi testado, porque daqui não dá para usar um celular de verdade.
-2. Limitação conhecida: o "+ Fila" de uma temporada relacionada precisa do AniList online (`ensure_anime` → `fetch_detail`).
-3. Ideias para a v2 (o usuário ainda não pediu): reviews, vários perfis (a tabela `profiles` já existe), aviso de episódio novo (`nextAiring` já vem do AniList), hospedar online.
+1. **Abrir no celular** pelo QR do menu ⋯. Ainda não foi testado num celular de verdade.
+2. **Trocar o e-mail dos commits** para o noreply do GitHub (o usuário pediu para ser lembrado).
+3. **Colocar online**: o usuário tem um servidor Ubuntu e um domínio. Fazer **um passo por vez**, só quando ele pedir.
+4. Ideias (o usuário ainda não pediu): reassistir, comentário por episódio, aviso de episódio novo (`nextAiring` já vem do AniList), vários perfis (a tabela `profiles` já existe).

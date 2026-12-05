@@ -36,6 +36,7 @@ import config  # noqa: E402
 import library  # noqa: E402
 import store  # noqa: E402
 from anilist import AniListClient, AniListError, MockAniListClient  # noqa: E402
+from episode_titles import EpisodeTitles, MockEpisodeTitles  # noqa: E402
 
 MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -193,31 +194,125 @@ def api_create_entry(handler, match, query, body):
         raise ApiError("Status inválido.")
     LIB.ensure_anime(anime_id)
     with store.db() as conn:
+        change = store.Change(anime_id, None)
         entry_id = store.create_entry(
-            conn, anime_id, status, progress=body.get("progress"), rating=body.get("rating")
+            conn, anime_id, status, progress=body.get("progress"), rating=body.get("rating"), change=change
         )
         entry = store.get_entry_api(conn, entry_id)
     LIB.sync.trigger()
-    return 201, {"entry": entry}
+    return 201, {"entry": entry, "undo": change.token()}
 
 
 @route("PATCH", r"/api/entries/(\d+)")
 def api_update_entry(handler, match, query, body):
     entry_id = int(match.group(1))
-    patch = {k: body[k] for k in ("status", "progress", "progressDelta", "rating") if k in body}
-    if not patch:
+    patch = {k: body[k] for k in ("status", "progress", "progressDelta", "rating", "watchedOn") if k in body}
+    if not patch or set(patch) == {"watchedOn"}:
         raise ApiError("Nada para atualizar.")
     with store.db() as conn:
-        flags = store.update_entry(conn, entry_id, patch)
+        before = store.get_entry_row(conn, entry_id)
+        if before is None:
+            raise ApiError("Esse anime não está mais na lista.", 404)
+        change = store.Change(before["anime_id"], before)
+        flags = store.update_entry(conn, entry_id, patch, change=change)
         entry = store.get_entry_api(conn, entry_id)
-    return {"entry": entry, "flags": flags}
+    return {"entry": entry, "flags": flags, "undo": change.token()}
 
 
 @route("DELETE", r"/api/entries/(\d+)")
 def api_delete_entry(handler, match, query, body):
     with store.db() as conn:
-        removed = store.delete_entry(conn, int(match.group(1)))
-    return {"removed": removed}
+        before = store.get_entry_row(conn, int(match.group(1)))
+        if before is None:
+            raise ApiError("Esse anime não está mais na lista.", 404)
+        change = store.Change(before["anime_id"], before)
+        removed = store.delete_entry(conn, before["id"], change=change)
+    return {"removed": removed, "undo": change.token()}
+
+
+def _ensure_known(anime_id: int) -> None:
+    """Anime aberto pela busca ainda pode não estar no banco."""
+    if anime_id > 0:
+        LIB.ensure_anime(anime_id)
+
+
+@route("GET", r"/api/anime/(-?\d+)/episodes")
+def api_anime_episodes(handler, match, query, body):
+    anime_id = int(match.group(1))
+    _ensure_known(anime_id)
+    data = LIB.episodes(anime_id)
+    if data is None:
+        raise ApiError("Anime não encontrado.", 404)
+    return data
+
+
+@route("GET", r"/api/anime/(-?\d+)/franchise")
+def api_anime_franchise(handler, match, query, body):
+    anime_id = int(match.group(1))
+    _ensure_known(anime_id)
+    with store.db() as conn:
+        if store.get_anime_row(conn, anime_id) is None:
+            raise ApiError("Anime não encontrado.", 404)
+    return LIB.franchise(anime_id)
+
+
+@route("POST", r"/api/anime/(-?\d+)/watches")
+def api_mark_watches(handler, match, query, body):
+    anime_id = int(match.group(1))
+    numbers = body.get("episodes")
+    if not isinstance(numbers, list) or not numbers:
+        raise ApiError("Diga quais episódios você viu.")
+    if len(numbers) > 3000:
+        raise ApiError("Episódios demais de uma vez.")
+    _ensure_known(anime_id)
+    watched_on = body.get("watchedOn", store.today_local())
+    with store.db() as conn:
+        entry_id, flags, change = store.mark_episodes(
+            conn, anime_id, numbers, watched_on, rating=body.get("rating")
+        )
+        entry = store.get_entry_api(conn, entry_id)
+        watches = store.watches_for_anime(conn, anime_id)
+    if flags.get("added"):
+        LIB.sync.trigger()
+    return {"entry": entry, "flags": flags, "watches": watches, "undo": change.token()}
+
+
+@route("PATCH", r"/api/watches/(\d+)")
+def api_edit_watch(handler, match, query, body):
+    patch = {k: body[k] for k in ("watchedOn", "rating") if k in body}
+    if not patch:
+        raise ApiError("Nada para atualizar.")
+    with store.db() as conn:
+        watch = store.edit_watch(conn, int(match.group(1)), patch)
+    return {"watch": watch}
+
+
+@route("DELETE", r"/api/watches/(\d+)")
+def api_delete_watch(handler, match, query, body):
+    with store.db() as conn:
+        anime_id, flags, change = store.delete_watch(conn, int(match.group(1)))
+        entry = store.get_entry_api_by_anime(conn, anime_id)
+    return {"animeId": anime_id, "entry": entry, "flags": flags, "undo": change.token()}
+
+
+@route("GET", r"/api/diary")
+def api_diary(handler, match, query, body):
+    try:
+        offset = max(0, int((query.get("offset") or ["0"])[0]))
+        limit = max(1, min(int((query.get("limit") or ["300"])[0]), 1000))
+    except ValueError:
+        raise ApiError("Parâmetros inválidos.")
+    with store.db() as conn:
+        items, has_more = store.list_diary(conn, limit=limit, offset=offset)
+    return {"items": items, "hasMore": has_more, "nextOffset": offset + len(items)}
+
+
+@route("POST", r"/api/undo")
+def api_undo(handler, match, query, body):
+    with store.db() as conn:
+        anime_id = store.apply_undo(conn, body.get("token"))
+        entry = store.get_entry_api_by_anime(conn, anime_id)
+    return {"animeId": anime_id, "entry": entry}
 
 
 @route("GET", r"/api/anime/(-?\d+)")
@@ -572,9 +667,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("  Aviso: a pasta de dados está dentro do OneDrive. Se der erro de 'banco travado',")
         print("  mova a pasta do Maratona para fora do OneDrive (ex.: C:\\Maratona).")
 
-    store.init_db(seed=not args.no_seed)
-    client = MockAniListClient(args.mock) if args.mock else AniListClient()
-    LIB = library.Library(client)
+    info = store.init_db(seed=not args.no_seed)
+    if info.get("backup"):
+        print(f"  Banco atualizado. Cópia de segurança em: {info['backup']}")
+    if args.mock:
+        client = MockAniListClient(args.mock)
+        titles = MockEpisodeTitles(str(Path(args.mock).with_name("episodes_mock.json")))
+    else:
+        client = AniListClient()
+        titles = EpisodeTitles()
+    LIB = library.Library(client, titles)
 
     httpd, port, already = build_server(args)
     local_url = f"http://localhost:{port}"

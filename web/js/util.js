@@ -8,11 +8,54 @@ export const STATUS = {
   dropped: { label: "Abandonado", short: "Abandonado", color: "var(--text-3)", icon: "x" },
 };
 
-export const TABS = [
+// Status que dá para escolher na tela do anime.
+export const STATUS_TABS = [
   { key: "watching", label: "Assistindo", hash: "assistindo" },
   { key: "planning", label: "Na fila", hash: "fila" },
   { key: "completed", label: "Assistidos", hash: "assistidos" },
 ];
+
+// Abas do topo: as três listas + o Diário (episódios com data).
+export const TABS = [
+  ...STATUS_TABS.map((t) => ({ ...t, color: STATUS[t.key].color })),
+  { key: "diary", label: "Diário", hash: "diario", color: "var(--text)" },
+];
+
+// "T2 E10" (ou só "E10" quando não sabemos a temporada).
+export function episodeCode(seasonNumber, episode) {
+  return seasonNumber ? `T${seasonNumber} E${episode}` : `E${episode}`;
+}
+
+// Datas "AAAA-MM-DD" no fuso do aparelho.
+export function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function parseDay(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || "");
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+
+const shortDayFmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" });
+const shortDayYearFmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+const monthFmt = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" });
+
+// "05 dez" (ou "05 dez 2025" se for de outro ano)
+export function formatDay(value, { year = "auto" } = {}) {
+  const d = parseDay(value);
+  if (!d) return "";
+  const withYear = year === true || (year === "auto" && d.getFullYear() !== new Date().getFullYear());
+  return (withYear ? shortDayYearFmt : shortDayFmt).format(d).replace(/\./g, "").replace(/ de /g, " ");
+}
+
+// "Dezembro de 2026"
+export function monthLabel(value) {
+  const d = parseDay(value);
+  if (!d) return "";
+  const text = monthFmt.format(d);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 const FORMATS = {
   TV: "Série",
@@ -195,6 +238,10 @@ const PATHS = {
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
   copy: '<rect x="9" y="9" width="10" height="10" rx="2"/><path d="M5 15V6a1 1 0 0 1 1-1h9"/>',
   sparkle: '<path d="M12 4l1.8 4.6L18.5 10l-4.7 1.6L12 16l-1.8-4.4L5.5 10l4.7-1.4z" fill="currentColor" stroke="none"/>',
+  calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  circle: '<circle cx="12" cy="12" r="8.5"/>',
+  checkCircle: '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M7.8 12.3l2.9 2.9 5.5-5.6" stroke="#10151a" stroke-width="2.3"/>',
+  checkAll: '<path d="M3 12.5l4 4L15 8.5"/><path d="M11.5 15.5l1 1L21 8"/>',
 };
 
 export function icon(name, size = 20, extraClass = "") {

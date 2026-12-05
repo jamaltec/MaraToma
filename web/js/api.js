@@ -43,4 +43,12 @@ export const api = {
   sync: () => request("POST", "/api/sync", { force: true }),
   serverInfo: () => request("GET", "/api/server-info"),
   importBackup: (payload) => request("POST", "/api/import", payload),
+  episodes: (animeId) => request("GET", `/api/anime/${animeId}/episodes`),
+  franchise: (animeId) => request("GET", `/api/anime/${animeId}/franchise`),
+  markWatches: (animeId, episodes, watchedOn) =>
+    request("POST", `/api/anime/${animeId}/watches`, { episodes, watchedOn }),
+  editWatch: (watchId, patch) => request("PATCH", `/api/watches/${watchId}`, patch),
+  deleteWatch: (watchId) => request("DELETE", `/api/watches/${watchId}`),
+  diary: (offset = 0) => request("GET", `/api/diary?offset=${offset}`),
+  undo: (token) => request("POST", "/api/undo", { token }),
 };

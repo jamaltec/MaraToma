@@ -69,7 +69,9 @@ _RELATIONS = """
         format
         status
         episodes
+        season
         seasonYear
+        startDate { year month day }
         title { romaji english native }
         coverImage { large color }
       }
@@ -113,6 +115,14 @@ query ($ids: [Int], $perPage: Int) {
 Q_DETAIL = """
 query ($id: Int) {
   Media(id: $id, type: ANIME) { %s %s }
+}
+""" % (_MEDIA_CORE, _RELATIONS)
+
+Q_DETAIL_MANY = """
+query ($ids: [Int], $perPage: Int) {
+  Page(page: 1, perPage: $perPage) {
+    media(id_in: $ids, type: ANIME) { %s %s }
+  }
 }
 """ % (_MEDIA_CORE, _RELATIONS)
 
@@ -219,7 +229,9 @@ def normalize_media(m: Dict[str, Any]) -> Dict[str, Any]:
                 "format": node.get("format"),
                 "status": node.get("status"),
                 "episodes": node.get("episodes"),
+                "season": node.get("season"),
                 "season_year": node.get("seasonYear"),
+                "start_date": _fmt_date(node.get("startDate")),
                 "title_romaji": ntitle.get("romaji"),
                 "title_english": ntitle.get("english"),
                 "title_native": ntitle.get("native"),
@@ -419,6 +431,18 @@ class AniListClient:
             raise AniListError("Não encontrei esse anime no AniList.", "not_found")
         return normalize_media(media)
 
+    def fetch_many_detail(self, ids: Iterable[int]) -> Dict[int, Dict[str, Any]]:
+        """Como fetch_many, mas com as relações (temporadas, filmes...). Usado para montar a franquia."""
+        unique = [i for i in dict.fromkeys(int(x) for x in ids) if i > 0]
+        found: Dict[int, Dict[str, Any]] = {}
+        for chunk in _chunks(unique, 10):
+            data = self._post(Q_DETAIL_MANY, {"ids": chunk, "perPage": len(chunk)})
+            for media in ((data.get("Page") or {}).get("media") or []):
+                if media and media.get("id"):
+                    media.setdefault("relations", {"edges": []})
+                    found[int(media["id"])] = normalize_media(media)
+        return found
+
     def search(self, query: str, limit: int = 20) -> List[Dict[str, Any]]:
         data = self._post(Q_SEARCH, {"search": query, "perPage": max(1, min(int(limit), 50))})
         results = []
@@ -480,6 +504,17 @@ class MockAniListClient:
         m = dict(m)
         m.setdefault("relations", {"edges": []})
         return normalize_media(m)
+
+    def fetch_many_detail(self, ids):
+        self._check("fetch_many_detail")
+        out = {}
+        for i in ids:
+            m = self._media.get(int(i))
+            if m:
+                m = dict(m)
+                m.setdefault("relations", {"edges": []})
+                out[int(i)] = normalize_media(m)
+        return out
 
     def search(self, query, limit=20):
         self._check("search")

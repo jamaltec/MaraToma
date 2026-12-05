@@ -5,7 +5,7 @@ Tudo que pode mudar de uma instalação para outra fica aqui, num lugar só.
 from pathlib import Path
 
 APP_NAME = "Maratona"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 USER_AGENT = f"{APP_NAME}/{APP_VERSION} (rastreador pessoal de animes)"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent

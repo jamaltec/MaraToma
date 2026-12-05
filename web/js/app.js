@@ -42,7 +42,10 @@ const SORTS = {
     ["rating", "Maior nota"],
     ["title", "A–Z"],
   ],
+  diary: [["recent", "Recentes"]],
 };
+
+const EP_PAGE = 100; // episódios mostrados por vez em séries longas
 
 function tabFromHash() {
   const hash = decodeURIComponent(location.hash.replace(/^#/, ""));
@@ -61,7 +64,9 @@ const state = {
   busy: new Set(),
   bannerDismissed: false,
   search: { query: "", results: null, loading: false, error: null, hint: "" },
-  detail: null, // { animeId, seed, data, loading, synopsisOpen }
+  detail: null, // { animeId, seed, data, loading, synopsisOpen, episodes, franchise, view, ... }
+  diary: { items: [], loaded: false, loading: false, error: null, hasMore: false, nextOffset: 0, stale: true },
+  editor: null, // { kind: "watch" | "gap", ... }
   menuView: "main",
   serverInfo: null,
 };
@@ -123,6 +128,17 @@ function closeLayer(name) {
   if (top && top.name === name) history.back();
 }
 
+// Fecha a camada do topo e só depois roda `fn` (o "voltar" do navegador é assíncrono).
+function closeLayerThen(name, fn) {
+  const top = layers[layers.length - 1];
+  if (!top || top.name !== name) {
+    fn();
+    return;
+  }
+  window.addEventListener("popstate", () => setTimeout(fn, 0), { once: true });
+  history.back();
+}
+
 function hasLayer(name) {
   return layers.some((l) => l.name === name);
 }
@@ -172,9 +188,11 @@ function renderTabs() {
   for (const e of state.entries) if (e.status in counts) counts[e.status] += 1;
   $("#tabs").innerHTML = U.TABS.map((t) => {
     const selected = t.key === state.tab;
+    let count = state.loaded ? counts[t.key] : "·";
+    if (t.key === "diary") count = state.diary.loaded ? `${state.diary.items.length}${state.diary.hasMore ? "+" : ""}` : "";
     return `<button type="button" class="tab" role="tab" data-action="tab" data-tab="${t.key}"
-      aria-selected="${selected}" style="--tab-color:${U.STATUS[t.key].color}">
-      ${esc(t.label)} <span class="count">${state.loaded ? counts[t.key] : "·"}</span></button>`;
+      aria-selected="${selected}" style="--tab-color:${t.color}">
+      ${t.key === "diary" ? U.icon("calendar", 15) : ""}${esc(t.label)}${count !== "" ? ` <span class="count">${count}</span>` : ""}</button>`;
   }).join("");
 }
 
@@ -246,8 +264,9 @@ function cardHtml(entry) {
     if (total) bits.push(total);
     meta = `<div class="card-meta"><span class="muted">${esc(bits.join(" · "))}</span></div>`;
   }
+  const badge = a.seasonNumber >= 2 ? `<span class="badge" aria-hidden="true">T${a.seasonNumber}</span>` : "";
   return `<article class="card" data-entry="${entry.id}">
-    <button type="button" class="card-open" data-action="open" data-anime="${a.id}" aria-label="Abrir ${esc(name)}">${coverHtml(a)}</button>
+    <button type="button" class="card-open" data-action="open" data-anime="${a.id}" aria-label="Abrir ${esc(name)}">${coverHtml(a, { badge })}</button>
     <h3 class="card-title" title="${esc(name)}">${esc(name)}</h3>
     ${meta}
   </article>`;
@@ -273,6 +292,14 @@ const EMPTY = {
 
 function renderList() {
   renderTabs();
+  const isDiary = state.tab === "diary";
+  $(".sort").hidden = isDiary;
+  $("#grid").hidden = isDiary;
+  $("#diary").hidden = !isDiary;
+  if (isDiary) {
+    renderDiary();
+    return;
+  }
   renderSortSelect();
   const grid = $("#grid");
   if (!state.loaded) {
@@ -298,6 +325,108 @@ function renderList() {
     return;
   }
   grid.innerHTML = list.map(cardHtml).join("");
+}
+
+// ---------------------------------------------------------------- Diário (episódios com data)
+
+function diaryRowHtml(item) {
+  const a = item.anime || {};
+  const name = title(a);
+  const code = U.episodeCode(a.seasonNumber, item.episode);
+  const epTitle = item.episodeTitle ? ` · ${item.episodeTitle}` : "";
+  const badge = `<span class="ep-badge" aria-hidden="true">E${item.episode}</span>`;
+  return `<li class="diary-row">
+    <button type="button" class="diary-open" data-action="edit-watch" data-watch="${item.id}"
+      aria-label="${esc(`${name}, ${code}${epTitle}, ${U.formatDay(item.watchedOn, { year: true })}. Editar`)}">
+      <span class="diary-cover">${coverHtml(a, { badge })}</span>
+      <span class="diary-text">
+        <span class="diary-title">${esc(name)}</span>
+        <span class="diary-ep">${esc(code + epTitle)}</span>
+        ${item.rating ? `<span class="diary-stars">${U.formatStars(item.rating)}</span>` : ""}
+      </span>
+      <span class="diary-date">${esc(U.formatDay(item.watchedOn))}</span>
+    </button>
+  </li>`;
+}
+
+function renderDiary() {
+  const box = $("#diary");
+  const dy = state.diary;
+  const stats = $("#stats");
+  if (dy.stale && !dy.loading) loadDiary();
+
+  if (!dy.loaded) {
+    stats.textContent = "";
+    box.innerHTML = dy.error
+      ? `<div class="empty"><h2>Não consegui abrir o Diário</h2><p>${esc(dy.error)}</p>
+          <button type="button" class="btn primary" data-action="diary-reload">Tentar de novo</button></div>`
+      : '<p class="loading-line" style="justify-content:center;padding:30px 0"><span class="spinner"></span> Abrindo o Diário…</p>';
+    return;
+  }
+
+  // Estatística do mês: episódios e horas.
+  const month = U.todayStr().slice(0, 7);
+  const thisMonth = dy.items.filter((i) => (i.watchedOn || "").startsWith(month));
+  const minutes = thisMonth.reduce((s, i) => s + (i.anime?.duration || 0), 0);
+  const sep = '<span class="sep">·</span>';
+  stats.innerHTML = `<strong>${thisMonth.length}</strong> ${thisMonth.length === 1 ? "episódio" : "episódios"} este mês` +
+    (minutes ? `${sep}<strong>${U.formatMinutes(minutes)}</strong>` : "");
+
+  if (!dy.items.length) {
+    box.innerHTML = `<div class="empty"><h2>Seu Diário está vazio</h2>
+      <p>Cada episódio que você marcar aparece aqui, com a data. Aperte +1 num anime que está assistindo.</p>
+      <button type="button" class="btn primary" data-action="tab" data-tab="watching">Ver Assistindo</button></div>`;
+    return;
+  }
+
+  const groups = [];
+  for (const item of dy.items) {
+    const key = (item.watchedOn || "").slice(0, 7);
+    let g = groups[groups.length - 1];
+    if (!g || g.key !== key) {
+      g = { key, label: U.monthLabel(item.watchedOn), items: [] };
+      groups.push(g);
+    }
+    g.items.push(item);
+  }
+  box.innerHTML = groups.map((g) => `<section class="diary-month">
+      <h2 class="diary-month-title">${U.icon("calendar", 16)}<span>${esc(g.label)}</span>
+        <span class="count">${g.items.length}${dy.hasMore && g === groups[groups.length - 1] ? "+" : ""}</span></h2>
+      <ul class="diary-list">${g.items.map(diaryRowHtml).join("")}</ul>
+    </section>`).join("") +
+    (dy.hasMore
+      ? `<div class="diary-more"><button type="button" class="btn ghost" data-action="diary-more"${dy.loading ? " disabled" : ""}>Ver mais antigos</button></div>`
+      : "");
+}
+
+async function loadDiary({ more = false } = {}) {
+  const dy = state.diary;
+  if (dy.loading) return;
+  dy.loading = true;
+  dy.stale = false;
+  try {
+    const data = await api.diary(more ? dy.nextOffset : 0);
+    dy.items = more ? dy.items.concat(data.items || []) : data.items || [];
+    dy.hasMore = !!data.hasMore;
+    dy.nextOffset = data.nextOffset || dy.items.length;
+    dy.loaded = true;
+    dy.error = null;
+  } catch (err) {
+    dy.error = err.message;
+    if (dy.loaded) toast(err.message, { kind: "error" });
+  }
+  dy.loading = false;
+  if (state.tab === "diary") renderList();
+  else renderTabs();
+}
+
+function invalidateDiary() {
+  state.diary.stale = true;
+  if (state.tab === "diary" && !$("#list-view").hidden) loadDiary();
+}
+
+function diaryItem(watchId) {
+  return state.diary.items.find((i) => i.id === watchId) || null;
 }
 
 function renderBanner() {
@@ -429,14 +558,36 @@ function confetti() {
 
 // ---------------------------------------------------------------- mudanças na lista
 
-function undoTo(before) {
-  return {
-    label: "Desfazer",
-    run: () => changeEntry(before.id, { status: before.status, progress: before.progress, rating: before.rating }, { silent: true }),
-  };
+// O servidor devolve um "recibo" de cada mudança; mandar de volta desfaz exatamente aquilo.
+function undoAction(token) {
+  return token ? { label: "Desfazer", run: () => runUndo(token) } : null;
 }
 
-function celebrate(entry, flags, before) {
+async function runUndo(token) {
+  try {
+    const res = await api.undo(token);
+    applyEntryResult(res.animeId, res.entry);
+    toast("Desfeito ↺");
+  } catch (err) {
+    toast(err.message, { kind: "error" });
+  }
+}
+
+// Atualiza tudo o que mostra um anime depois de uma mudança no servidor.
+function applyEntryResult(animeId, entry) {
+  if (entry) upsertEntry(entry);
+  else {
+    const old = entryByAnime(animeId);
+    if (old) removeEntryLocal(old.id);
+  }
+  markSearchResult(animeId, entry);
+  markRelation(animeId, entry);
+  invalidateDiary();
+  refreshViews();
+  refreshDetailHistory(animeId);
+}
+
+function celebrate(entry, flags, undo) {
   const name = title(entry.anime);
   if (flags.completed) {
     confetti();
@@ -447,8 +598,8 @@ function celebrate(entry, flags, before) {
     });
     return true;
   }
-  if (flags.started) {
-    toast(`▶ ${name} foi para Assistindo. Bom episódio!`, { kind: "win", action: undoTo(before) });
+  if (flags.started || flags.added) {
+    toast(`▶ ${name} foi para Assistindo. Bom episódio!`, { kind: "win", action: undoAction(undo) });
     return true;
   }
   return false;
@@ -465,9 +616,10 @@ async function changeEntry(entryId, patch, { silent = false, optimistic = null }
   try {
     const res = await api.update(entryId, patch);
     upsertEntry(res.entry);
+    if ("progress" in patch || "progressDelta" in patch || "status" in patch) invalidateDiary();
     refreshViews();
     refreshDetailHistory(res.entry.animeId);
-    if (!silent) celebrate(res.entry, res.flags || {}, before);
+    if (!silent) celebrate(res.entry, res.flags || {}, res.undo);
     return res;
   } catch (err) {
     upsertEntry(before);
@@ -484,7 +636,6 @@ async function plusOne(entryId) {
   const eps = entry.anime.episodes;
   if (eps && entry.progress >= eps) return;
   state.busy.add(entryId);
-  const before = { ...entry };
   const res = await changeEntry(entryId, { progressDelta: 1 }, {
     silent: true,
     optimistic: { progress: entry.progress + 1 },
@@ -494,10 +645,10 @@ async function plusOne(entryId) {
   if (!res) return;
   const card = document.querySelector(`.card[data-entry="${entryId}"] .plus-one`);
   if (card) card.classList.add("pop");
-  if (!celebrate(res.entry, res.flags || {}, before)) {
+  if (!celebrate(res.entry, res.flags || {}, res.undo)) {
     const e = res.entry;
     const total = e.anime.episodes ? ` de ${e.anime.episodes}` : "";
-    toast(`✓ Ep ${e.progress}${total} de ${title(e.anime)}`, { action: undoTo(before) });
+    toast(`✓ Ep ${e.progress}${total} de ${title(e.anime)} · no Diário`, { action: undoAction(res.undo) });
   }
 }
 
@@ -511,10 +662,7 @@ async function addToList(animeId, status, { seed = null } = {}) {
     refreshDetailHistory(animeId);
     const name = title(res.entry.anime || seed || {});
     if (status === "completed") confetti();
-    toast(`✓ ${name} em ${U.STATUS[status].short}`, {
-      kind: "win",
-      action: { label: "Desfazer", run: () => removeEntry(res.entry.id, { undo: false }) },
-    });
+    toast(`✓ ${name} em ${U.STATUS[status].short}`, { kind: "win", action: undoAction(res.undo) });
     return res.entry;
   } catch (err) {
     toast(err.message, { kind: "error" });
@@ -523,33 +671,145 @@ async function addToList(animeId, status, { seed = null } = {}) {
   }
 }
 
-async function removeEntry(entryId, { undo = true } = {}) {
+async function removeEntry(entryId) {
   const entry = entryById(entryId);
   if (!entry) return;
   try {
     const res = await api.remove(entryId);
-    const snap = res.removed || entry;
     removeEntryLocal(entryId);
     markSearchResult(entry.animeId, null);
     markRelation(entry.animeId, null);
+    invalidateDiary();
     refreshViews();
-    if (undo) {
-      toast(`${title(entry.anime)} saiu da lista`, {
-        action: {
-          label: "Desfazer",
-          run: async () => {
-            try {
-              const r = await api.add(snap.animeId, snap.status, { progress: snap.progress, rating: snap.rating });
-              upsertEntry(r.entry);
-              markSearchResult(snap.animeId, r.entry);
-              refreshViews();
-            } catch (err) {
-              toast(err.message, { kind: "error" });
-            }
-          },
-        },
-      });
+    toast(`${title(entry.anime)} saiu da lista`, { action: undoAction(res.undo) });
+  } catch (err) {
+    toast(err.message, { kind: "error" });
+  }
+}
+
+// ---------------------------------------------------------------- episódios: marcar, desmarcar, editar
+
+function detailEpisodes(animeId) {
+  const d = state.detail;
+  return d && d.animeId === animeId && d.episodes ? d.episodes : null;
+}
+
+function setEpisodeWatches(animeId, watches) {
+  const eps = detailEpisodes(animeId);
+  if (!eps) return;
+  const by = new Map((watches || []).map((w) => [w.episode, w]));
+  for (const item of eps.items) item.watch = by.get(item.number) || null;
+}
+
+function seasonOf(animeId) {
+  const d = state.detail;
+  const fromFranchise = d?.franchise?.seasons.find((s) => s.id === animeId)?.number;
+  const fromDetail = d && d.animeId === animeId ? (d.data?.anime?.seasonNumber ?? d.seed?.seasonNumber) : null;
+  return fromFranchise || fromDetail || entryByAnime(animeId)?.anime?.seasonNumber || null;
+}
+
+async function markEpisodes(animeId, numbers, { label = null } = {}) {
+  const eps = detailEpisodes(animeId);
+  if (eps) {
+    for (const item of eps.items) if (numbers.includes(item.number) && !item.watch) item.watch = { pending: true };
+    renderDetail();
+  }
+  try {
+    const res = await api.markWatches(animeId, numbers, U.todayStr());
+    upsertEntry(res.entry);
+    markSearchResult(animeId, res.entry);
+    markRelation(animeId, res.entry);
+    setEpisodeWatches(animeId, res.watches);
+    invalidateDiary();
+    refreshViews();
+    refreshDetailHistory(animeId);
+    const flags = res.flags || {};
+    if (!celebrate(res.entry, flags, res.undo)) {
+      const code = U.episodeCode(seasonOf(animeId), numbers[numbers.length - 1]);
+      const text = label || (numbers.length === 1 ? `✓ ${code} no Diário` : `✓ ${numbers.length} episódios no Diário`);
+      toast(text, { action: undoAction(res.undo) });
     }
+  } catch (err) {
+    toast(err.message, { kind: "error" });
+    if (state.detail && state.detail.animeId === animeId) loadEpisodes(animeId);
+  }
+}
+
+// Tocou num episódio não visto. Se pulou algum antes, pergunta se marca também.
+function onEpisodeTap(number) {
+  const d = state.detail;
+  const eps = d && d.episodes;
+  if (!eps) return;
+  const item = eps.items.find((i) => i.number === number);
+  if (!item) return;
+  if (item.watch && !item.watch.pending) {
+    openWatchEditor({
+      watch: item.watch,
+      animeId: d.animeId,
+      anime: d.data?.anime || d.seed,
+      episodeTitle: item.title,
+      seasonNumber: seasonOf(d.animeId),
+    });
+    return;
+  }
+  if (item.watch || item.notAired) return;
+  const missing = eps.items.filter((i) => i.number < number && !i.watch && !i.notAired).map((i) => i.number);
+  if (missing.length) {
+    openEditor({ kind: "gap", animeId: d.animeId, number, missing });
+    return;
+  }
+  markEpisodes(d.animeId, [number]);
+}
+
+function markWholeSeason() {
+  const d = state.detail;
+  const eps = d && d.episodes;
+  if (!eps) return;
+  const todo = eps.items.filter((i) => !i.watch && !i.notAired).map((i) => i.number);
+  if (!todo.length) {
+    toast("Todos os episódios lançados já estão marcados ✓");
+    return;
+  }
+  const season = seasonOf(d.animeId);
+  markEpisodes(d.animeId, todo, {
+    label: `✓ ${season ? `T${season}` : "Temporada"}: ${U.plural(todo.length, "episódio marcado", "episódios marcados")}`,
+  });
+}
+
+async function saveWatch(patch) {
+  const ed = state.editor;
+  if (!ed || ed.kind !== "watch") return;
+  try {
+    const res = await api.editWatch(ed.watch.id, patch);
+    ed.watch = res.watch;
+    const eps = detailEpisodes(ed.animeId);
+    if (eps) {
+      const item = eps.items.find((i) => i.number === res.watch.episode);
+      if (item && item.watch && item.watch.id === res.watch.id) item.watch = res.watch;
+    }
+    const di = diaryItem(res.watch.id);
+    if (di) Object.assign(di, { watchedOn: res.watch.watchedOn, rating: res.watch.rating });
+    if ("watchedOn" in patch) invalidateDiary();
+    renderEditor();
+    refreshViews();
+    toast("watchedOn" in patch ? (res.watch.watchedOn ? "Data salva ✓" : "Tirado do Diário (continua marcado)") :
+      res.watch.rating ? `Nota do episódio: ${U.formatStars(res.watch.rating)}` : "Nota removida");
+  } catch (err) {
+    toast(err.message, { kind: "error" });
+    renderEditor();
+  }
+}
+
+async function deleteWatch() {
+  const ed = state.editor;
+  if (!ed || ed.kind !== "watch") return;
+  const { watch, animeId, seasonNumber } = ed;
+  closeLayer("editor");
+  try {
+    const res = await api.deleteWatch(watch.id);
+    applyEntryResult(res.animeId, res.entry);
+    const code = U.episodeCode(seasonNumber, watch.episode);
+    toast(watch.active === false ? `${code} apagado do Diário` : `${code} desmarcado`, { action: undoAction(res.undo) });
   } catch (err) {
     toast(err.message, { kind: "error" });
   }
@@ -718,15 +978,23 @@ function markRelation(animeId, entry) {
   }
 }
 
-function openDetail(animeId, seed = null) {
+function openDetail(animeId, seed = null, { franchise = null } = {}) {
   const sheet = $("#sheet");
   const known = entryByAnime(animeId);
+  // Trocar de temporada pelas abas mantém as abas na tela (sem piscar).
+  const keep = franchise && franchise.seasons.concat(franchise.extras).some((m) => m.id === animeId) ? franchise : null;
   state.detail = {
     animeId,
     seed: seed || known?.anime || searchSeed(animeId),
     data: null,
     loading: true,
     synopsisOpen: false,
+    episodes: null,
+    episodesError: null,
+    franchise: keep,
+    view: "main",
+    showWatched: false,
+    epLimit: EP_PAGE,
   };
   if (sheet.hidden) {
     lastFocus = document.activeElement;
@@ -738,9 +1006,15 @@ function openDetail(animeId, seed = null) {
   renderDetail();
   $("#sheet-panel").focus({ preventScroll: true });
   loadDetail(animeId);
+  if (!keep) loadFranchise(animeId);
 }
 
-async function loadDetail(animeId) {
+function loadDetail(animeId) {
+  loadDetailMain(animeId);
+  loadEpisodes(animeId);
+}
+
+async function loadDetailMain(animeId) {
   try {
     const data = await api.anime(animeId);
     if (!state.detail || state.detail.animeId !== animeId) return;
@@ -754,7 +1028,31 @@ async function loadDetail(animeId) {
   renderDetail();
 }
 
-// Depois de uma mudança, recarrega o histórico do anime aberto (rápido: os dados já estão no banco).
+async function loadEpisodes(animeId) {
+  try {
+    const data = await api.episodes(animeId);
+    if (!state.detail || state.detail.animeId !== animeId) return;
+    state.detail.episodes = data;
+    state.detail.episodesError = null;
+  } catch (err) {
+    if (!state.detail || state.detail.animeId !== animeId) return;
+    state.detail.episodesError = err.message;
+  }
+  renderDetail();
+}
+
+async function loadFranchise(animeId) {
+  try {
+    const data = await api.franchise(animeId);
+    if (!state.detail || state.detail.animeId !== animeId) return;
+    state.detail.franchise = data;
+  } catch {
+    return; // sem abas de temporada: a tela funciona igual
+  }
+  renderDetail();
+}
+
+// Depois de uma mudança, recarrega episódios e histórico do anime aberto (rápido: já está no banco).
 const refreshDetailHistory = U.debounce((animeId) => {
   if (state.detail && state.detail.animeId === animeId && !state.detail.loading) loadDetail(animeId);
 }, 600);
@@ -767,15 +1065,15 @@ function hideDetail() {
   if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
 }
 
-function starsHtml(value) {
+function starsHtml(value, { kind = "entry", label = "Sua nota" } = {}) {
   const v = value || 0;
   const star = (i) => {
     const fill = Math.max(0, Math.min(1, v - i)) * 100;
     return `<span class="star"><svg class="bg" viewBox="0 0 24 24" aria-hidden="true"><path d="${U.STAR_PATH}"/></svg>` +
       `<span class="fill" style="width:${fill}%"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${U.STAR_PATH}"/></svg></span></span>`;
   };
-  return `<div class="stars" role="slider" tabindex="0" aria-label="Sua nota" aria-valuemin="0" aria-valuemax="5"
-    aria-valuenow="${v}" aria-valuetext="${esc(U.formatRatingText(v))}" data-value="${v}">${[0, 1, 2, 3, 4].map(star).join("")}</div>`;
+  return `<div class="stars" role="slider" tabindex="0" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="5"
+    aria-valuenow="${v}" aria-valuetext="${esc(U.formatRatingText(v))}" data-value="${v}" data-kind="${kind}">${[0, 1, 2, 3, 4].map(star).join("")}</div>`;
 }
 
 function paintStars(el, value) {
@@ -816,6 +1114,126 @@ function detailMetaHtml(a) {
   return bits.map(esc).join('<span class="sep">·</span>');
 }
 
+// Abas T1 T2 T3 · Extras (cada temporada é um anime separado no AniList).
+function seasonTabsHtml(d) {
+  const fr = d.franchise;
+  if (!fr || (fr.seasons.length < 2 && !fr.extras.length)) return "";
+  const mark = (m) => {
+    const st = (entryByAnime(m.id) || m.entry)?.status;
+    if (st === "completed") return `<span class="season-mark done" aria-label="assistida">${U.icon("check", 12)}</span>`;
+    if (st === "watching") return '<span class="season-mark watching" aria-label="assistindo"></span>';
+    if (st === "planning") return '<span class="season-mark planning" aria-label="na fila"></span>';
+    return "";
+  };
+  const tabs = fr.seasons.map((s) => {
+    const pressed = d.view === "main" && s.id === d.animeId;
+    const label = `Temporada ${s.number}: ${title(s)}`;
+    return `<button type="button" class="season-tab" data-action="season-tab" data-anime="${s.id}"
+      aria-pressed="${pressed}" aria-label="${esc(label)}" title="${esc(label)}">T${s.number}${mark(s)}</button>`;
+  });
+  if (fr.extras.length) {
+    tabs.push(`<button type="button" class="season-tab" data-action="extras-tab" aria-pressed="${d.view === "extras"}">
+      Extras <span class="season-count">${fr.extras.length}</span></button>`);
+  }
+  return `<div class="season-tabs" role="group" aria-label="Temporadas">${tabs.join("")}</div>`;
+}
+
+function memberSub(m) {
+  return [m.seasonYear, U.formatLabel(m.format), m.episodes ? U.plural(m.episodes, "ep", "eps") : ""].filter(Boolean).join(" · ");
+}
+
+function extrasHtml(d) {
+  const fr = d.franchise;
+  const rows = fr.extras.map((m) => {
+    const st = entryByAnime(m.id) || m.entry;
+    const action = st
+      ? `<span class="chip status-${st.status}">${esc(statusLabel(st.status))}</span>`
+      : `<button type="button" class="btn small" data-action="add" data-status="planning" data-anime="${m.id}">${U.icon("plus", 15)} Fila</button>`;
+    const kind = m.relation && U.RELATIONS[m.relation] && !["PREQUEL", "SEQUEL"].includes(m.relation)
+      ? U.RELATIONS[m.relation] : U.formatLabel(m.format);
+    return `<div class="relation">
+      <button type="button" class="relation-open" data-action="open-member" data-anime="${m.id}">
+        ${coverHtml(m)}
+        <span class="relation-text">
+          <p class="relation-kind">${esc(kind)}</p>
+          <p class="relation-title">${esc(title(m))}</p>
+          <p class="relation-sub">${esc(memberSub(m))}</p>
+        </span>
+      </button>${action}</div>`;
+  }).join("");
+  return `<div class="block"><h3 class="block-title">Filmes, OVAs e especiais</h3><div class="relations">${rows}</div></div>`;
+}
+
+function episodeRowHtml(item, season) {
+  const w = item.watch;
+  const seen = !!w;
+  const name = item.title || `Episódio ${item.number}`;
+  const sub = [];
+  if (seen && !w.pending) {
+    sub.push(`<span class="ep-seen">✓ ${w.watchedOn ? `visto ${esc(U.formatDay(w.watchedOn))}` : "visto"}</span>`);
+    if (w.rating) sub.push(`<span class="ep-stars">${U.formatStars(w.rating)}</span>`);
+  } else if (item.notAired) {
+    const when = item.airingAt ? U.formatWhen(new Date(item.airingAt * 1000).toISOString()) : U.formatDay(item.aired);
+    sub.push(when ? `estreia ${esc(when)}` : "ainda não saiu");
+  } else if (item.aired) {
+    sub.push(esc(U.formatDay(item.aired, { year: true })));
+  }
+  if (item.filler) sub.push('<span class="ep-tag">filler</span>');
+  if (item.recap) sub.push('<span class="ep-tag">recap</span>');
+  const code = U.episodeCode(season, item.number);
+  const aria = seen ? `${code}, ${name}. Visto. Editar data ou nota` : `${code}, ${name}. Marcar como visto`;
+  return `<li class="ep-row${seen ? " seen" : ""}${item.notAired ? " future" : ""}${w && w.pending ? " pending" : ""}">
+    <button type="button" class="ep-main" data-action="ep" data-ep="${item.number}" aria-label="${esc(aria)}"${item.notAired && !seen ? " disabled" : ""}>
+      <span class="ep-num">${item.number}</span>
+      <span class="ep-text">
+        <span class="ep-title${item.title ? "" : " untitled"}">${esc(name)}</span>
+        ${sub.length ? `<span class="ep-sub">${sub.join('<span class="sep">·</span>')}</span>` : ""}
+      </span>
+      <span class="ep-check" aria-hidden="true">${U.icon(seen ? "checkCircle" : "circle", 26)}</span>
+    </button>
+  </li>`;
+}
+
+function episodeListHtml(d, season) {
+  if (d.episodesError && !d.episodes) {
+    return `<p class="warning-note">${esc(d.episodesError)}</p>
+      <button type="button" class="link-btn" data-action="episodes-reload">Tentar de novo</button>`;
+  }
+  const eps = d.episodes;
+  if (!eps) return '<p class="loading-line ep-loading"><span class="spinner"></span> Carregando a lista de episódios…</p>';
+  const items = eps.items || [];
+  if (!items.length) {
+    return '<p class="lang-note">O AniList ainda não informou os episódios deste anime.</p>';
+  }
+  const seenCount = items.filter((i) => i.watch).length;
+  const aired = items.filter((i) => !i.notAired).length;
+  const left = items.filter((i) => !i.watch && !i.notAired).length;
+  let html = `<div class="ep-tools">
+      <span class="ep-count"><strong>${seenCount}</strong> de ${eps.total || aired} vistos</span>
+      ${left ? `<button type="button" class="btn small ghost" data-action="mark-season">${U.icon("checkAll", 16)} Marcar ${season ? `T${season}` : "todos"} como vista</button>` : ""}
+    </div>`;
+
+  // Séries longas: esconde o começo já visto e mostra de 100 em 100.
+  let start = 0;
+  const firstOpen = items.findIndex((i) => !i.watch);
+  if (items.length > 60 && !d.showWatched && firstOpen > 5) {
+    start = firstOpen;
+    html += `<button type="button" class="ep-summary" data-action="show-watched">
+      ${U.icon("check", 16)} Eps 1 a ${items[firstOpen - 1].number} vistos <span>mostrar</span></button>`;
+  }
+  const visible = items.slice(start, start + d.epLimit);
+  html += `<ol class="ep-list">${visible.map((i) => episodeRowHtml(i, season)).join("")}</ol>`;
+  if (start + d.epLimit < items.length) {
+    html += `<button type="button" class="btn ghost block ep-more" data-action="ep-more">Mostrar mais episódios (${items.length - start - d.epLimit})</button>`;
+  }
+  const notes = [];
+  if (eps.warning) notes.push(esc(eps.warning));
+  else if (eps.source) notes.push(`Títulos dos episódios: ${esc(eps.source)}.`);
+  else if (!items.some((i) => i.title)) notes.push("Ainda sem os títulos dos episódios.");
+  if (notes.length) html += `<p class="lang-note">${notes.join(" ")}</p>`;
+  return html;
+}
+
 function renderDetail() {
   const d = state.detail;
   if (!d) return;
@@ -844,6 +1262,14 @@ function renderDetail() {
     </div>
     <div class="detail-body">`;
 
+  html += seasonTabsHtml(d);
+  if (d.view === "extras") {
+    html += extrasHtml(d) + "</div>";
+    panel.innerHTML = html;
+    panel.scrollTop = scroll;
+    return;
+  }
+
   if (data && data.warning) html += `<p class="warning-note">${esc(data.warning)}</p>`;
   if (d.error) html += `<p class="warning-note">${esc(d.error)}</p>`;
   if (anime.nextAiring && anime.nextAiring.airingAt) {
@@ -854,7 +1280,7 @@ function renderDetail() {
   // Status
   if (entry) {
     html += `<div class="block"><h3 class="block-title">Na sua lista</h3><div class="segmented">
-      ${U.TABS.map((t) => `<button type="button" data-action="set-status" data-status="${t.key}" aria-pressed="${entry.status === t.key}">
+      ${U.STATUS_TABS.map((t) => `<button type="button" data-action="set-status" data-status="${t.key}" aria-pressed="${entry.status === t.key}">
         ${U.icon(U.STATUS[t.key].icon, 16)} ${esc(U.STATUS[t.key].label)}</button>`).join("")}
     </div></div>`;
   } else {
@@ -865,7 +1291,9 @@ function renderDetail() {
     </div></div>`;
   }
 
-  // Progresso e nota
+  // Episódios: contador rápido (+1) e a lista, um por um
+  const season = seasonOf(d.animeId);
+  html += `<div class="block"><h3 class="block-title">Episódios${season ? ` <span class="block-title-sub">· Temporada ${season}</span>` : ""}</h3>`;
   if (entry) {
     const p = entry.progress || 0;
     const pct = eps ? Math.min(100, (p / eps) * 100) : 0;
@@ -874,7 +1302,7 @@ function renderDetail() {
     if (eps && p >= eps) hint = "Completo ✓";
     else if (eps) hint = `${U.plural(eps - p, "episódio", "episódios")} para o fim${left ? ` · ${U.formatMinutes(left)}` : ""}`;
     else hint = "Total de episódios ainda não definido";
-    html += `<div class="block"><h3 class="block-title">Episódios</h3>
+    html += `
       <div class="stepper">
         <button type="button" class="step-btn" data-action="step" data-delta="-1" aria-label="Um episódio a menos"${p <= 0 ? " disabled" : ""}>${U.icon("minus", 22)}</button>
         <div class="stepper-mid">
@@ -884,8 +1312,13 @@ function renderDetail() {
           <div class="stepper-hint">${esc(hint)}</div>
         </div>
         <button type="button" class="step-btn plus" data-action="step" data-delta="1" aria-label="Vi mais um episódio"${eps && p >= eps ? " disabled" : ""}>${U.icon("plus", 22)}</button>
-      </div></div>
-      <div class="block"><h3 class="block-title">Sua nota</h3>
+      </div>`;
+  }
+  html += episodeListHtml(d, season) + "</div>";
+
+  // Nota do anime
+  if (entry) {
+    html += `<div class="block"><h3 class="block-title">Sua nota</h3>
         <div class="rating-row">${starsHtml(entry.rating)}
           <span class="rating-label">${esc(U.formatRatingText(entry.rating))}</span>
           ${entry.rating ? '<button type="button" class="link-btn" data-action="clear-rating">limpar</button>' : ""}
@@ -906,10 +1339,12 @@ function renderDetail() {
   }
   html += "</div>";
 
-  // Temporadas relacionadas
-  const rels = data && data.anime && data.anime.relations;
+  // Relacionados que não são temporada nem extra (spin-off, versão alternativa...)
+  const fr = d.franchise;
+  const inFranchise = new Set(fr ? fr.seasons.concat(fr.extras).map((m) => m.id) : []);
+  const rels = fr && data && data.anime && (data.anime.relations || []).filter((r) => !inFranchise.has(r.id));
   if (rels && rels.length) {
-    html += `<div class="block"><h3 class="block-title">Temporadas e relacionados</h3><div class="relations">
+    html += `<div class="block"><h3 class="block-title">Relacionados</h3><div class="relations">
       ${rels.map((rel) => {
         const ra = relationToAnime(rel);
         const relEntry = entryByAnime(rel.id) || rel.entry;
@@ -972,6 +1407,23 @@ function commitRating(value) {
   });
 }
 
+// Estrelas do anime (detalhe) ou de um episódio (editor).
+function commitStars(el, value) {
+  if (el.dataset.kind === "watch") {
+    const ed = state.editor;
+    const rating = value || null;
+    if (!ed || ed.kind !== "watch" || rating === (ed.watch.rating || null)) {
+      renderEditor();
+      return;
+    }
+    ed.watch = { ...ed.watch, rating };
+    renderEditor();
+    saveWatch({ rating });
+    return;
+  }
+  commitRating(value);
+}
+
 function setupStars(panel) {
   panel.addEventListener("pointerdown", (event) => {
     const el = event.target.closest(".stars");
@@ -1002,7 +1454,7 @@ function setupStars(panel) {
     }
     let value = starDrag.value;
     if (!starDrag.moved && value === current) value = 0; // tocar na mesma nota tira a nota
-    commitRating(value);
+    commitStars(el, value);
   };
   panel.addEventListener("pointerup", (e) => finish(e, false));
   panel.addEventListener("pointercancel", (e) => finish(e, true));
@@ -1018,12 +1470,101 @@ function setupStars(panel) {
     else if (/^[0-5]$/.test(event.key)) next = Number(event.key);
     if (next === null) return;
     event.preventDefault();
-    commitRating(next);
+    commitStars(el, next);
     requestAnimationFrame(() => {
-      const again = $("#sheet-panel .stars");
+      const again = panel.querySelector(".stars");
       if (again) again.focus();
     });
   });
+}
+
+// ---------------------------------------------------------------- editor de episódio (data, nota) e perguntas
+
+let editorFocus = null;
+
+function openEditor(editor) {
+  const layer = $("#editor");
+  state.editor = editor;
+  if (layer.hidden) {
+    editorFocus = document.activeElement;
+    layer.hidden = false;
+    document.body.classList.add("locked");
+    pushLayer("editor", hideEditor);
+  }
+  renderEditor();
+  $("#editor-panel").focus({ preventScroll: true });
+}
+
+function openWatchEditor({ watch, animeId, anime, episodeTitle, seasonNumber, fromDiary = false }) {
+  openEditor({ kind: "watch", watch: { ...watch }, animeId, anime, episodeTitle, seasonNumber, fromDiary });
+}
+
+function hideEditor() {
+  $("#editor").hidden = true;
+  if ($("#sheet").hidden && $("#menu").hidden) document.body.classList.remove("locked");
+  state.editor = null;
+  $("#editor-panel").innerHTML = "";
+  if (editorFocus && document.contains(editorFocus)) editorFocus.focus({ preventScroll: true });
+}
+
+function renderEditor() {
+  const ed = state.editor;
+  const panel = $("#editor-panel");
+  if (!ed) return;
+  const hadStarFocus = document.activeElement && document.activeElement.matches("#editor-panel .stars");
+  const close = `<div class="grabber" aria-hidden="true"></div>
+    <button type="button" class="icon-btn layer-close" data-close aria-label="Fechar">${U.icon("close", 20)}</button>`;
+
+  if (ed.kind === "gap") {
+    const n = ed.number;
+    const m = ed.missing;
+    const contiguous = m.length === m[m.length - 1] - m[0] + 1;
+    const range = m.length === 1 ? `o ep ${m[0]}` : contiguous ? `os eps ${m[0]} a ${m[m.length - 1]}` : `os ${m.length} eps que faltam antes dele`;
+    panel.innerHTML = `${close}
+      <h2 class="menu-title" id="editor-title">Marcar também ${esc(range)}?</h2>
+      <p class="editor-sub">Você marcou o ep ${n}, mas ${m.length === 1 ? "o anterior não está marcado" : "os anteriores não estão marcados"}.</p>
+      <div class="editor-actions stack">
+        <button type="button" class="btn primary block" data-action="gap-all">${U.icon("checkAll", 18)} Sim, marcar ${m.length + 1} episódios</button>
+        <button type="button" class="btn ghost block" data-action="gap-one">Só o ep ${n}</button>
+      </div>`;
+    return;
+  }
+
+  const w = ed.watch;
+  const code = U.episodeCode(ed.seasonNumber, w.episode);
+  const animeName = title(ed.anime || {});
+  const today = U.todayStr();
+  panel.innerHTML = `${close}
+    <h2 class="menu-title" id="editor-title">${esc(code)}${ed.episodeTitle ? ` · ${esc(ed.episodeTitle)}` : ""}</h2>
+    <p class="editor-sub">${esc(animeName)}</p>
+    <div class="editor-body">
+      <div class="field">
+        <label for="watch-date">Assisti em</label>
+        <div class="field-row">
+          <input type="date" id="watch-date" class="date-input" value="${esc(w.watchedOn || "")}" max="${today}" min="1950-01-01">
+          ${w.watchedOn !== today ? '<button type="button" class="btn small ghost" data-action="watch-today">Hoje</button>' : ""}
+        </div>
+        <p class="field-hint">${w.watchedOn
+          ? "Aparece no Diário nesse dia."
+          : "Sem data: conta como visto, mas não aparece no Diário."}</p>
+      </div>
+      <div class="field">
+        <span class="field-label">Nota do episódio</span>
+        <div class="rating-row">${starsHtml(w.rating, { kind: "watch", label: "Nota do episódio" })}
+          <span class="rating-label">${esc(U.formatRatingText(w.rating))}</span></div>
+      </div>
+      <div class="editor-actions">
+        <button type="button" class="btn danger small" data-action="watch-delete">${U.icon("trash", 16)} ${w.active === false ? "Apagar do Diário" : "Desmarcar episódio"}</button>
+        ${w.watchedOn ? '<button type="button" class="link-btn" data-action="watch-nodate">tirar a data</button>' : ""}
+        <span class="spacer"></span>
+        ${ed.fromDiary ? '<button type="button" class="btn small ghost" data-action="watch-open-anime">Abrir anime</button>' : ""}
+        <button type="button" class="btn small primary" data-close>Pronto</button>
+      </div>
+    </div>`;
+  if (hadStarFocus) {
+    const stars = panel.querySelector(".stars");
+    if (stars) stars.focus();
+  }
 }
 
 // ---------------------------------------------------------------- menu
@@ -1177,7 +1718,8 @@ async function copyText(text) {
 document.addEventListener("click", (event) => {
   const closer = event.target.closest("[data-close]");
   if (closer) {
-    if (closer.closest("#sheet")) closeLayer("sheet");
+    if (closer.closest("#editor")) closeLayer("editor");
+    else if (closer.closest("#sheet")) closeLayer("sheet");
     else if (closer.closest("#menu")) closeLayer("menu");
     return;
   }
@@ -1202,6 +1744,94 @@ document.addEventListener("click", (event) => {
     case "plus-one":
       plusOne(Number(el.dataset.id));
       break;
+    case "season-tab":
+      if (state.detail && (animeId !== state.detail.animeId || state.detail.view !== "main")) {
+        if (animeId === state.detail.animeId) {
+          state.detail.view = "main";
+          renderDetail();
+        } else {
+          const member = state.detail.franchise?.seasons.find((s) => s.id === animeId) || null;
+          openDetail(animeId, member, { franchise: state.detail.franchise });
+        }
+      }
+      break;
+    case "extras-tab":
+      if (state.detail) {
+        state.detail.view = "extras";
+        renderDetail();
+      }
+      break;
+    case "open-member": {
+      const fr = state.detail?.franchise;
+      const member = fr ? fr.seasons.concat(fr.extras).find((m) => m.id === animeId) : null;
+      openDetail(animeId, member, { franchise: fr });
+      break;
+    }
+    case "ep":
+      onEpisodeTap(Number(el.dataset.ep));
+      break;
+    case "mark-season":
+      markWholeSeason();
+      break;
+    case "show-watched":
+      state.detail.showWatched = true;
+      renderDetail();
+      break;
+    case "ep-more":
+      state.detail.epLimit += EP_PAGE;
+      renderDetail();
+      break;
+    case "episodes-reload":
+      if (state.detail) loadEpisodes(state.detail.animeId);
+      break;
+    case "gap-all":
+    case "gap-one": {
+      const ed = state.editor;
+      if (ed && ed.kind === "gap") {
+        closeLayer("editor");
+        markEpisodes(ed.animeId, action === "gap-all" ? [...ed.missing, ed.number] : [ed.number]);
+      }
+      break;
+    }
+    case "edit-watch": {
+      const item = diaryItem(Number(el.dataset.watch));
+      if (item) {
+        openWatchEditor({
+          watch: item,
+          animeId: item.animeId,
+          anime: item.anime,
+          episodeTitle: item.episodeTitle,
+          seasonNumber: item.anime?.seasonNumber,
+          fromDiary: true,
+        });
+      }
+      break;
+    }
+    case "watch-today":
+      saveWatch({ watchedOn: U.todayStr() });
+      break;
+    case "watch-nodate":
+      saveWatch({ watchedOn: null });
+      break;
+    case "watch-delete":
+      deleteWatch();
+      break;
+    case "watch-open-anime": {
+      const ed = state.editor;
+      if (ed) {
+        const target = ed.animeId;
+        const seed = ed.anime;
+        closeLayerThen("editor", () => openDetail(target, seed));
+      }
+      break;
+    }
+    case "diary-more":
+      loadDiary({ more: true });
+      break;
+    case "diary-reload":
+      state.diary.error = null;
+      loadDiary();
+      break;
     case "add":
       el.disabled = true;
       addToList(animeId, el.dataset.status, { seed: searchSeed(animeId) || state.detail?.seed }).finally(() => {
@@ -1210,10 +1840,9 @@ document.addEventListener("click", (event) => {
       break;
     case "set-status":
       if (detailEntry && detailEntry.status !== el.dataset.status) {
-        const before = { ...detailEntry };
         changeEntry(detailEntry.id, { status: el.dataset.status }, { silent: true }).then((res) => {
-          if (res && !celebrate(res.entry, res.flags || {}, before)) {
-            toast(`Movido para ${U.STATUS[res.entry.status].short}`, { action: undoTo(before) });
+          if (res && !celebrate(res.entry, res.flags || {}, res.undo)) {
+            toast(`Movido para ${U.STATUS[res.entry.status].short}`, { action: undoAction(res.undo) });
           }
         });
       }
@@ -1325,13 +1954,27 @@ function init() {
     if (!entry) return;
     const value = Math.max(0, parseInt(event.target.value, 10) || 0);
     if (value === entry.progress) return;
-    const before = { ...entry };
     changeEntry(entry.id, { progress: value }, { silent: true }).then((res) => {
-      if (res && !celebrate(res.entry, res.flags || {}, before)) toast(`✓ Agora no ep ${res.entry.progress}`, { action: undoTo(before) });
+      if (res && !celebrate(res.entry, res.flags || {}, res.undo)) toast(`✓ Agora no ep ${res.entry.progress}`, { action: undoAction(res.undo) });
     });
   });
   panel.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && event.target.matches(".stepper-input")) event.target.blur();
+  });
+
+  const editorPanel = $("#editor-panel");
+  setupStars(editorPanel);
+  editorPanel.addEventListener("change", (event) => {
+    if (!event.target.matches("#watch-date")) return;
+    const ed = state.editor;
+    const value = event.target.value || null;
+    if (!ed || ed.kind !== "watch" || value === (ed.watch.watchedOn || null)) return;
+    if (value && value > U.todayStr()) {
+      toast("A data não pode ser no futuro.", { kind: "error" });
+      renderEditor();
+      return;
+    }
+    saveWatch({ watchedOn: value });
   });
 
   document.addEventListener("keydown", (event) => {
@@ -1353,7 +1996,9 @@ function init() {
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && state.loaded) loadLibrary();
+    if (document.visibilityState !== "visible") return;
+    if (state.loaded) loadLibrary();
+    if (state.diary.loaded) invalidateDiary();
   });
 
   if (!tabFromHash()) history.replaceState(history.state, "", `#${U.TABS[0].hash}`);

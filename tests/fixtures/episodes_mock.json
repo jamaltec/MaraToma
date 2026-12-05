@@ -1,0 +1,38 @@
+{
+  "_comment": "Títulos inventados para testes e para o modo --mock (sem internet). Chave = ID do AniList.",
+  "offline": false,
+  "episodes": {
+    "105636": [
+      {"number": 1, "title": "Cabeça de Lagarto", "aired": "2020-01-12"},
+      {"number": 2, "title": "Cogumelos em Dia de Festa", "aired": "2020-01-19"},
+      {"number": 3, "title": "A Fumaça Chega", "aired": "2020-01-26"},
+      {"number": 4, "title": "Porta Errada", "aired": "2020-02-02"},
+      {"number": 5, "title": "Gyoza para Dois", "aired": "2020-02-09"},
+      {"number": 6, "title": "O Diabo Sabe Cozinhar", "aired": "2020-02-16"},
+      {"number": 7, "title": "Episode 7", "aired": "2020-02-23"},
+      {"number": 8, "title": "Máscaras no Mercado", "aired": "2020-03-01"},
+      {"number": 9, "title": "Noite de Lua Torta", "aired": "2020-03-08"},
+      {"number": 10, "title": "Quem Está Dentro da Boca", "aired": "2020-03-15"},
+      {"number": 11, "title": "Hospital Abandonado", "aired": "2020-03-22"},
+      {"number": 12, "title": "Até o Próximo Feitiço", "aired": "2020-03-29"}
+    ],
+    "173172": [
+      {"number": 1, "title": "De Volta ao Hole", "aired": "2026-01-10"},
+      {"number": 2, "title": "Chuva de Feiticeiros", "aired": "2026-01-17"},
+      {"number": 3, "title": "Um Prato Bem Grande", "aired": "2026-01-24"},
+      {"number": 4, "title": "Fumaça e Espelhos", "aired": "2026-01-31"},
+      {"number": 5, "title": "A Cruz Vermelha", "aired": "2026-02-07"},
+      {"number": 6, "title": "Parceiros", "aired": "2026-02-14"},
+      {"number": 7, "title": "Memórias Emprestadas", "aired": "2026-02-21"},
+      {"number": 8, "title": "Dentro do Lagarto", "aired": "2026-02-28"},
+      {"number": 9, "title": "Festa no Escuro", "aired": "2026-03-07"},
+      {"number": 10, "title": "O Que Sobrou", "aired": "2026-03-14"},
+      {"number": 11, "title": "Cogumelos Para Sempre", "aired": "2026-03-21"}
+    ],
+    "97986": [
+      {"number": 1, "title": "A Cidade da Grande Fenda", "aired": "2017-07-07"},
+      {"number": 2, "title": "O Apito de Resgate", "aired": "2017-07-14"},
+      {"number": 3, "title": "Partida", "aired": "2017-07-21"}
+    ]
+  }
+}
