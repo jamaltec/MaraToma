@@ -386,12 +386,14 @@ def api_import(handler, match, query, body):
 @route("GET", r"/api/server-info")
 def api_server_info(handler, match, query, body):
     port = STATE["port"]
+    # Em container (Docker), o IP visto aqui dentro é interno; o endereço certo vem do compose.
+    public = [u.strip().rstrip("/") for u in os.environ.get("MARATOMA_PUBLIC_URL", "").split(",") if u.strip()]
     return {
         "app": config.APP_NAME,
         "version": config.APP_VERSION,
         "port": port,
-        "localUrl": f"http://localhost:{port}",
-        "lanUrls": [f"http://{ip}:{port}" for ip in lan_addresses()],
+        "localUrl": public[0] if public else f"http://localhost:{port}",
+        "lanUrls": public or [f"http://{ip}:{port}" for ip in lan_addresses()],
     }
 
 

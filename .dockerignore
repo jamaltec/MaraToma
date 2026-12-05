@@ -1,0 +1,10 @@
+.git
+.claude
+data
+data-*
+tests
+tools
+**/__pycache__
+*.db
+*.db-journal
+*.bat
