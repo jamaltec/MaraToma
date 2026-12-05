@@ -1,0 +1,17 @@
+{
+  "name": "Maratona",
+  "short_name": "Maratona",
+  "description": "Seu diário de animes: o que está assistindo, a fila e o que já viu.",
+  "lang": "pt-BR",
+  "start_url": "/#assistindo",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#14181c",
+  "theme_color": "#14181c",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

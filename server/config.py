@@ -1,0 +1,40 @@
+"""Configurações centrais do Maratona.
+
+Tudo que pode mudar de uma instalação para outra fica aqui, num lugar só.
+"""
+from pathlib import Path
+
+APP_NAME = "Maratona"
+APP_VERSION = "0.1.0"
+USER_AGENT = f"{APP_NAME}/{APP_VERSION} (rastreador pessoal de animes)"
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+WEB_DIR = ROOT_DIR / "web"
+
+# Pasta de dados. Pode ser trocada com --data-dir (ver app.py).
+DATA_DIR = ROOT_DIR / "data"
+
+# "0.0.0.0" aceita conexões de outros aparelhos da rede (o celular, por exemplo).
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_PORT = 8765
+
+ANILIST_URL = "https://graphql.anilist.co"
+HTTP_TIMEOUT = 15  # segundos
+
+# Quando atualizar os dados vindos do AniList.
+REFRESH_FINISHED_DAYS = 14     # animes já finalizados
+REFRESH_RELEASING_HOURS = 12   # animes em lançamento (episódios novos)
+REFRESH_RELATIONS_DAYS = 7     # temporadas relacionadas
+
+# Perfil padrão. A tabela de perfis já existe para a versão com várias pessoas.
+DEFAULT_PROFILE_ID = 1
+
+MAX_REQUEST_BYTES = 20 * 1024 * 1024  # limite de upload (importar backup)
+
+
+def db_path() -> Path:
+    return DATA_DIR / "maratona.db"
+
+
+def covers_dir() -> Path:
+    return DATA_DIR / "covers"

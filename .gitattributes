@@ -1,0 +1,14 @@
+# Finais de linha: o repositório guarda LF; cada sistema recebe o que precisa.
+* text=auto eol=lf
+
+# O .bat precisa de CRLF no Windows (o cmd se perde com LF).
+*.bat text eol=crlf
+
+# Arquivos binários
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.db binary

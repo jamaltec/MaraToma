@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Maratona</title>
+  <meta name="description" content="Seu diário de animes: o que você está assistindo, a fila e o que já viu.">
+  <meta name="theme-color" content="#14181c">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Maratona">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="logo" href="#assistindo" aria-label="Maratona: voltar para Assistindo">
+        <span class="logo-mark" aria-hidden="true"></span>
+        <span class="logo-text">Maratona</span>
+      </a>
+      <form class="search" id="search-form" role="search" autocomplete="off">
+        <span class="search-icon" id="search-icon" aria-hidden="true"></span>
+        <input id="search-input" type="search" inputmode="search" enterkeyhint="search"
+               placeholder="Buscar anime para adicionar" aria-label="Buscar anime no AniList"
+               maxlength="100" spellcheck="false">
+        <button type="button" class="search-clear" id="search-clear" aria-label="Limpar busca" hidden></button>
+      </form>
+      <button type="button" class="icon-btn" id="menu-btn" aria-label="Mais opções" aria-haspopup="dialog"></button>
+    </div>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Sua lista"></nav>
+  </header>
+
+  <div class="sync-banner" id="sync-banner" role="status" aria-live="polite" hidden></div>
+
+  <main id="main">
+    <section id="list-view" aria-labelledby="list-heading">
+      <h1 class="visually-hidden" id="list-heading">Sua lista</h1>
+      <div class="toolbar">
+        <p class="stats" id="stats"></p>
+        <label class="sort">
+          <span class="visually-hidden">Ordenar por</span>
+          <select id="sort-select" aria-label="Ordenar por"></select>
+        </label>
+      </div>
+      <div class="grid" id="grid" aria-live="polite"></div>
+    </section>
+
+    <section id="search-view" aria-labelledby="search-heading" hidden>
+      <h1 class="section-title" id="search-heading">Resultados</h1>
+      <div class="results" id="results" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <div class="layer" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <div class="layer-backdrop" data-close></div>
+    <div class="sheet-panel" id="sheet-panel" tabindex="-1"></div>
+  </div>
+
+  <div class="layer" id="menu" role="dialog" aria-modal="true" aria-label="Opções" hidden>
+    <div class="layer-backdrop" data-close></div>
+    <div class="menu-panel" id="menu-panel" tabindex="-1"></div>
+  </div>
+
+  <input type="file" id="import-file" accept="application/json,.json" hidden>
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+  <canvas class="confetti" id="confetti" aria-hidden="true"></canvas>
+
+  <noscript><p class="noscript">O Maratona precisa de JavaScript ligado no navegador.</p></noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

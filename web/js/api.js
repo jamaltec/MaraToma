@@ -1,0 +1,46 @@
+// Cliente da API local do Maratona (mesmo endereço do site).
+
+export class ApiError extends Error {
+  constructor(message, status = 0, data = null) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
+
+async function request(method, url, body, { signal } = {}) {
+  const options = { method, headers: { Accept: "application/json" }, signal };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch (err) {
+    if (err && err.name === "AbortError") throw err;
+    throw new ApiError("Não consegui falar com o servidor. A janela do Maratona está aberta no PC?", 0);
+  }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    throw new ApiError((data && data.error) || `Erro ${response.status}`, response.status, data);
+  }
+  return data;
+}
+
+export const api = {
+  library: () => request("GET", "/api/library"),
+  anime: (id) => request("GET", `/api/anime/${id}`),
+  search: (q, signal) => request("GET", `/api/search?q=${encodeURIComponent(q)}`, undefined, { signal }),
+  add: (animeId, status, extra = {}) => request("POST", "/api/entries", { animeId, status, ...extra }),
+  update: (entryId, patch) => request("PATCH", `/api/entries/${entryId}`, patch),
+  remove: (entryId) => request("DELETE", `/api/entries/${entryId}`),
+  sync: () => request("POST", "/api/sync", { force: true }),
+  serverInfo: () => request("GET", "/api/server-info"),
+  importBackup: (payload) => request("POST", "/api/import", payload),
+};

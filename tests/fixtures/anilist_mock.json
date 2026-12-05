@@ -1,0 +1,1265 @@
+{
+ "media": [
+  {
+   "id": 13125,
+   "idMal": 13125,
+   "title": {
+    "romaji": "Shinsekai Yori",
+    "english": "From the New World",
+    "native": "新世界より"
+   },
+   "synonyms": [
+    "Shin Sekai Yori"
+   ],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/13125.jpg",
+    "large": "https://example.invalid/cover/s/13125.jpg",
+    "color": "#e4a15d"
+   },
+   "bannerImage": "https://example.invalid/banner/13125.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 25,
+   "duration": 25,
+   "season": "FALL",
+   "seasonYear": 2012,
+   "startDate": {
+    "year": 2012,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2012,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Drama",
+    "Horror",
+    "Mystery",
+    "Psychological",
+    "Sci-Fi",
+    "Supernatural"
+   ],
+   "averageScore": 83,
+   "siteUrl": "https://anilist.co/anime/13125",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "A-1 Pictures"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "A thousand years in the future, a quiet village lives in apparent harmony thanks to psychic powers.<br><br>Saki and her friends begin to notice that the rules of their perfect society hide something much darker. <i>(Fixture text.)</i>",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "SOURCE",
+      "node": {
+       "id": 999001,
+       "type": "MANGA",
+       "format": "NOVEL",
+       "status": "FINISHED",
+       "episodes": null,
+       "seasonYear": 2008,
+       "title": {
+        "romaji": "Shinsekai Yori",
+        "english": null,
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/999001.jpg",
+        "color": "#5a3d7a"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 105636,
+   "idMal": 38668,
+   "title": {
+    "romaji": "Dorohedoro",
+    "english": "Dorohedoro",
+    "native": "ドロヘドロ"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/105636.jpg",
+    "large": "https://example.invalid/cover/s/105636.jpg",
+    "color": "#e4c943"
+   },
+   "bannerImage": "https://example.invalid/banner/105636.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 12,
+   "duration": 24,
+   "season": "WINTER",
+   "seasonYear": 2020,
+   "startDate": {
+    "year": 2020,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2020,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Fantasy",
+    "Horror",
+    "Mystery"
+   ],
+   "averageScore": 79,
+   "siteUrl": "https://anilist.co/anime/105636",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "MAPPA"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "In a grimy city called the Hole, a man with a lizard head searches for the sorcerer who cursed him &mdash; and for his real face.",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "SEQUEL",
+      "node": {
+       "id": 173172,
+       "type": "ANIME",
+       "format": "ONA",
+       "status": "FINISHED",
+       "episodes": 11,
+       "seasonYear": 2026,
+       "title": {
+        "romaji": "Dorohedoro Season 2",
+        "english": "Dorohedoro Season 2",
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/173172.jpg",
+        "color": "#d6b84a"
+       }
+      }
+     },
+     {
+      "relationType": "SIDE_STORY",
+      "node": {
+       "id": 110229,
+       "type": "ANIME",
+       "format": "OVA",
+       "status": "FINISHED",
+       "episodes": 6,
+       "seasonYear": 2020,
+       "title": {
+        "romaji": "Dorohedoro: Ma no Omake",
+        "english": null,
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/110229.jpg",
+        "color": "#b7a13a"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 173172,
+   "idMal": null,
+   "title": {
+    "romaji": "Dorohedoro Season 2",
+    "english": "Dorohedoro Season 2",
+    "native": "ドロヘドロ Season 2"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/173172.jpg",
+    "large": "https://example.invalid/cover/s/173172.jpg",
+    "color": "#d6b84a"
+   },
+   "bannerImage": "https://example.invalid/banner/173172.jpg",
+   "format": "ONA",
+   "status": "FINISHED",
+   "episodes": 11,
+   "duration": 25,
+   "season": "SPRING",
+   "seasonYear": 2026,
+   "startDate": {
+    "year": 2026,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2026,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Fantasy",
+    "Horror",
+    "Mystery"
+   ],
+   "averageScore": 83,
+   "siteUrl": "https://anilist.co/anime/173172",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "MAPPA"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "Caiman gets closer to the truth behind his curse while the Cross-Eyes plot something big.",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "PREQUEL",
+      "node": {
+       "id": 105636,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "seasonYear": 2020,
+       "title": {
+        "romaji": "Dorohedoro",
+        "english": "Dorohedoro",
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/105636.jpg",
+        "color": "#e4c943"
+       }
+      }
+     },
+     {
+      "relationType": "SEQUEL",
+      "node": {
+       "id": 999002,
+       "type": "ANIME",
+       "format": "ONA",
+       "status": "NOT_YET_RELEASED",
+       "episodes": null,
+       "seasonYear": null,
+       "title": {
+        "romaji": "Dorohedoro Season 3",
+        "english": null,
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/999002.jpg",
+        "color": "#c9a640"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 116566,
+   "idMal": null,
+   "title": {
+    "romaji": "Akudama Drive",
+    "english": "Akudama Drive",
+    "native": "アクダマドライブ"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/116566.jpg",
+    "large": "https://example.invalid/cover/s/116566.jpg",
+    "color": "#e45086"
+   },
+   "bannerImage": "https://example.invalid/banner/116566.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 12,
+   "duration": 23,
+   "season": "FALL",
+   "seasonYear": 2020,
+   "startDate": {
+    "year": 2020,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2020,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Drama",
+    "Sci-Fi",
+    "Thriller"
+   ],
+   "averageScore": 75,
+   "siteUrl": "https://anilist.co/anime/116566",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "Studio Pierrot"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "In a neon city ruled from afar, an ordinary girl gets swept into a heist with a crew of the most wanted criminals.",
+   "relations": {
+    "edges": []
+   }
+  },
+  {
+   "id": 790,
+   "idMal": 790,
+   "title": {
+    "romaji": "Ergo Proxy",
+    "english": "Ergo Proxy",
+    "native": "エルゴプラクシー"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/790.jpg",
+    "large": "https://example.invalid/cover/s/790.jpg",
+    "color": "#5d6b78"
+   },
+   "bannerImage": "https://example.invalid/banner/790.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 23,
+   "duration": 25,
+   "season": "WINTER",
+   "seasonYear": 2006,
+   "startDate": {
+    "year": 2006,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2006,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Mystery",
+    "Psychological",
+    "Sci-Fi"
+   ],
+   "averageScore": 74,
+   "siteUrl": "https://anilist.co/anime/790",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "Manglobe"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "Inside a domed city where humans live beside androids, an inspector investigates a string of murders tied to a mysterious being.",
+   "relations": {
+    "edges": []
+   }
+  },
+  {
+   "id": 110353,
+   "idMal": null,
+   "title": {
+    "romaji": "Deca-Dence",
+    "english": "DECA-DENCE",
+    "native": "デカダンス"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/110353.jpg",
+    "large": "https://example.invalid/cover/s/110353.jpg",
+    "color": "#f1a150"
+   },
+   "bannerImage": "https://example.invalid/banner/110353.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 12,
+   "duration": 24,
+   "season": "SUMMER",
+   "seasonYear": 2020,
+   "startDate": {
+    "year": 2020,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2020,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Adventure",
+    "Sci-Fi"
+   ],
+   "averageScore": 71,
+   "siteUrl": "https://anilist.co/anime/110353",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "NUT"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "Humanity survives inside a moving fortress that fights giant creatures. Natsume dreams of fighting too, but the world is not what it seems.",
+   "relations": {
+    "edges": []
+   }
+  },
+  {
+   "id": 155783,
+   "idMal": null,
+   "title": {
+    "romaji": "Tengoku Daimakyou",
+    "english": "Tengoku Daimakyo",
+    "native": "天国大魔境"
+   },
+   "synonyms": [
+    "Heavenly Delusion"
+   ],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/155783.jpg",
+    "large": "https://example.invalid/cover/s/155783.jpg",
+    "color": "#5bbbe4"
+   },
+   "bannerImage": "https://example.invalid/banner/155783.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 13,
+   "duration": 24,
+   "season": "SPRING",
+   "seasonYear": 2023,
+   "startDate": {
+    "year": 2023,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2023,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Adventure",
+    "Mystery",
+    "Sci-Fi"
+   ],
+   "averageScore": 81,
+   "siteUrl": "https://anilist.co/anime/155783",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "Production I.G"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "Fifteen years after a collapse, a girl and a boy cross a ruined Japan looking for a place called Heaven, while children in a walled facility live a very different life.",
+   "relations": {
+    "edges": []
+   }
+  },
+  {
+   "id": 116589,
+   "idMal": 41457,
+   "title": {
+    "romaji": "86: Eighty Six",
+    "english": "86 EIGHTY-SIX",
+    "native": "86－エイティシックス－"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/116589.jpg",
+    "large": "https://example.invalid/cover/s/116589.jpg",
+    "color": "#e44343"
+   },
+   "bannerImage": "https://example.invalid/banner/116589.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 11,
+   "duration": 24,
+   "season": "SPRING",
+   "seasonYear": 2021,
+   "startDate": {
+    "year": 2021,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2021,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Drama",
+    "Mecha",
+    "Sci-Fi"
+   ],
+   "averageScore": 82,
+   "siteUrl": "https://anilist.co/anime/116589",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "A-1 Pictures"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "A republic claims its war is fought by drones. In truth the machines are piloted by people it no longer considers human.",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "SEQUEL",
+      "node": {
+       "id": 131586,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "seasonYear": 2021,
+       "title": {
+        "romaji": "86: Eighty Six Part 2",
+        "english": "86 EIGHTY-SIX Part 2",
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/131586.jpg",
+        "color": "#c93a3a"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 131586,
+   "idMal": null,
+   "title": {
+    "romaji": "86: Eighty Six Part 2",
+    "english": "86 EIGHTY-SIX Part 2",
+    "native": "86－エイティシックス－ 第2クール"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/131586.jpg",
+    "large": "https://example.invalid/cover/s/131586.jpg",
+    "color": "#c93a3a"
+   },
+   "bannerImage": "https://example.invalid/banner/131586.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 12,
+   "duration": 24,
+   "season": "FALL",
+   "seasonYear": 2021,
+   "startDate": {
+    "year": 2021,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2021,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Drama",
+    "Mecha",
+    "Sci-Fi"
+   ],
+   "averageScore": 87,
+   "siteUrl": "https://anilist.co/anime/131586",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "A-1 Pictures"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "The surviving pilots reach a new nation that offers them peace, but a sense of duty pulls them back to the front.",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "PREQUEL",
+      "node": {
+       "id": 116589,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 11,
+       "seasonYear": 2021,
+       "title": {
+        "romaji": "86: Eighty Six",
+        "english": "86 EIGHTY-SIX",
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/116589.jpg",
+        "color": "#e44343"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 97986,
+   "idMal": 34599,
+   "title": {
+    "romaji": "Made in Abyss",
+    "english": "Made in Abyss",
+    "native": "メイドインアビス"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/97986.jpg",
+    "large": "https://example.invalid/cover/s/97986.jpg",
+    "color": "#f1d65d"
+   },
+   "bannerImage": "https://example.invalid/banner/97986.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 13,
+   "duration": 25,
+   "season": "SUMMER",
+   "seasonYear": 2017,
+   "startDate": {
+    "year": 2017,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2017,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Adventure",
+    "Drama",
+    "Fantasy",
+    "Horror",
+    "Mystery",
+    "Sci-Fi"
+   ],
+   "averageScore": 84,
+   "siteUrl": "https://anilist.co/anime/97986",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "Kinema Citrus"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "An orphan girl descends into a colossal pit full of wonders and horrors, with a robot boy at her side.",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "SEQUEL",
+      "node": {
+       "id": 100643,
+       "type": "ANIME",
+       "format": "MOVIE",
+       "status": "FINISHED",
+       "episodes": 1,
+       "seasonYear": 2020,
+       "title": {
+        "romaji": "Made in Abyss: Fukaki Tamashii no Reimei",
+        "english": "Made in Abyss: Dawn of the Deep Soul",
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/100643.jpg",
+        "color": "#8a5b2a"
+       }
+      }
+     },
+     {
+      "relationType": "SUMMARY",
+      "node": {
+       "id": 100642,
+       "type": "ANIME",
+       "format": "MOVIE",
+       "status": "FINISHED",
+       "episodes": 1,
+       "seasonYear": 2019,
+       "title": {
+        "romaji": "Made in Abyss: Tabidachi no Yoake",
+        "english": "Made in Abyss: Journey's Dawn",
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/100642.jpg",
+        "color": "#a7863e"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 213457,
+   "idMal": null,
+   "title": {
+    "romaji": "Fool Night",
+    "english": "Fool Night",
+    "native": "フールナイト"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/213457.jpg",
+    "large": "https://example.invalid/cover/s/213457.jpg",
+    "color": "#50a1e4"
+   },
+   "bannerImage": "https://example.invalid/banner/213457.jpg",
+   "format": "ONA",
+   "status": "FINISHED",
+   "episodes": 12,
+   "duration": 26,
+   "season": "FALL",
+   "seasonYear": 2026,
+   "startDate": {
+    "year": 2026,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2026,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Drama",
+    "Psychological",
+    "Sci-Fi",
+    "Thriller"
+   ],
+   "averageScore": 81,
+   "siteUrl": "https://anilist.co/anime/213457",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "Shaft"
+     },
+     {
+      "name": "Sunrise"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "Under a sunless sky, people can sell their bodies to become oxygen-producing plants. A broke young man considers the deal.",
+   "relations": {
+    "edges": []
+   }
+  },
+  {
+   "id": 178025,
+   "idMal": 59062,
+   "title": {
+    "romaji": "Gachiakuta",
+    "english": "Gachiakuta",
+    "native": "ガチアクタ"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/178025.jpg",
+    "large": "https://example.invalid/cover/s/178025.jpg",
+    "color": "#e4a143"
+   },
+   "bannerImage": "https://example.invalid/banner/178025.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 24,
+   "duration": 24,
+   "season": "SUMMER",
+   "seasonYear": 2025,
+   "startDate": {
+    "year": 2025,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2025,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Drama",
+    "Fantasy"
+   ],
+   "averageScore": 82,
+   "siteUrl": "https://anilist.co/anime/178025",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "bones film"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "Thrown off a floating city with the rest of the garbage, a boy from the slums fights monsters born from trash below.",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "SEQUEL",
+      "node": {
+       "id": 999003,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "NOT_YET_RELEASED",
+       "episodes": null,
+       "seasonYear": null,
+       "title": {
+        "romaji": "Gachiakuta 2nd Season",
+        "english": null,
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/999003.jpg",
+        "color": "#d99139"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 16498,
+   "idMal": 16498,
+   "title": {
+    "romaji": "Shingeki no Kyojin",
+    "english": "Attack on Titan",
+    "native": "進撃の巨人"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/16498.jpg",
+    "large": "https://example.invalid/cover/s/16498.jpg",
+    "color": "#e4a15d"
+   },
+   "bannerImage": "https://example.invalid/banner/16498.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 25,
+   "duration": 24,
+   "season": "SPRING",
+   "seasonYear": 2013,
+   "startDate": {
+    "year": 2013,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2013,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Drama",
+    "Fantasy",
+    "Mystery"
+   ],
+   "averageScore": 85,
+   "siteUrl": "https://anilist.co/anime/16498",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "WIT STUDIO"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "Humanity hides behind giant walls from man-eating titans, until the day the wall is breached.",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "SEQUEL",
+      "node": {
+       "id": 20958,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "seasonYear": 2017,
+       "title": {
+        "romaji": "Shingeki no Kyojin Season 2",
+        "english": "Attack on Titan Season 2",
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/20958.jpg",
+        "color": "#d6a050"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 101347,
+   "idMal": 37520,
+   "title": {
+    "romaji": "Dororo",
+    "english": "Dororo",
+    "native": "どろろ"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/101347.jpg",
+    "large": "https://example.invalid/cover/s/101347.jpg",
+    "color": "#e45d5d"
+   },
+   "bannerImage": "https://example.invalid/banner/101347.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 24,
+   "duration": 24,
+   "season": "WINTER",
+   "seasonYear": 2019,
+   "startDate": {
+    "year": 2019,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2019,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Adventure",
+    "Drama",
+    "Supernatural"
+   ],
+   "averageScore": 81,
+   "siteUrl": "https://anilist.co/anime/101347",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "MAPPA"
+     },
+     {
+      "name": "Tezuka Productions"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "A young ronin born without most of his body hunts the demons that took it, joined by a scrappy orphan thief.",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "ALTERNATIVE",
+      "node": {
+       "id": 2487,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 26,
+       "seasonYear": 1969,
+       "title": {
+        "romaji": "Dororo to Hyakkimaru",
+        "english": null,
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/2487.jpg",
+        "color": "#777777"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 2487,
+   "idMal": 2487,
+   "title": {
+    "romaji": "Dororo to Hyakkimaru",
+    "english": null,
+    "native": "どろろと百鬼丸"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/2487.jpg",
+    "large": "https://example.invalid/cover/s/2487.jpg",
+    "color": "#777777"
+   },
+   "bannerImage": "https://example.invalid/banner/2487.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 26,
+   "duration": 25,
+   "season": "SPRING",
+   "seasonYear": 1969,
+   "startDate": {
+    "year": 1969,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 1969,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Adventure",
+    "Supernatural"
+   ],
+   "averageScore": 71,
+   "siteUrl": "https://anilist.co/anime/2487",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "Mushi Production"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "The original 1969 adaptation.",
+   "relations": {
+    "edges": []
+   }
+  },
+  {
+   "id": 21355,
+   "idMal": 31240,
+   "title": {
+    "romaji": "Re:Zero kara Hajimeru Isekai Seikatsu",
+    "english": "Re:ZERO -Starting Life in Another World-",
+    "native": "Re：ゼロから始める異世界生活"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/21355.jpg",
+    "large": "https://example.invalid/cover/s/21355.jpg",
+    "color": "#5d86e4"
+   },
+   "bannerImage": "https://example.invalid/banner/21355.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 25,
+   "duration": 25,
+   "season": "SPRING",
+   "seasonYear": 2016,
+   "startDate": {
+    "year": 2016,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2016,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Drama",
+    "Fantasy",
+    "Psychological",
+    "Thriller"
+   ],
+   "averageScore": 82,
+   "siteUrl": "https://anilist.co/anime/21355",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "WHITE FOX"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "Pulled into another world, Subaru discovers he returns to a fixed point in time every time he dies.",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "SEQUEL",
+      "node": {
+       "id": 108632,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 13,
+       "seasonYear": 2020,
+       "title": {
+        "romaji": "Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season",
+        "english": "Re:ZERO -Starting Life in Another World- Season 2",
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/108632.jpg",
+        "color": "#4e78d6"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 101759,
+   "idMal": 37779,
+   "title": {
+    "romaji": "Yakusoku no Neverland",
+    "english": "The Promised Neverland",
+    "native": "約束のネバーランド"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/101759.jpg",
+    "large": "https://example.invalid/cover/s/101759.jpg",
+    "color": "#e4e4f1"
+   },
+   "bannerImage": "https://example.invalid/banner/101759.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 12,
+   "duration": 23,
+   "season": "WINTER",
+   "seasonYear": 2019,
+   "startDate": {
+    "year": 2019,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2019,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Drama",
+    "Fantasy",
+    "Horror",
+    "Mystery",
+    "Psychological",
+    "Thriller"
+   ],
+   "averageScore": 84,
+   "siteUrl": "https://anilist.co/anime/101759",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "CloverWorks"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "Orphans raised in an idyllic house find out the horrifying truth about where they live.",
+   "relations": {
+    "edges": [
+     {
+      "relationType": "SEQUEL",
+      "node": {
+       "id": 108725,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 11,
+       "seasonYear": 2021,
+       "title": {
+        "romaji": "Yakusoku no Neverland 2",
+        "english": "The Promised Neverland Season 2",
+        "native": null
+       },
+       "coverImage": {
+        "large": "https://example.invalid/cover/s/108725.jpg",
+        "color": "#b8b8d6"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 127230,
+   "idMal": 44511,
+   "title": {
+    "romaji": "Chainsaw Man",
+    "english": "Chainsaw Man",
+    "native": "チェンソーマン"
+   },
+   "synonyms": [],
+   "coverImage": {
+    "extraLarge": "https://example.invalid/cover/127230.jpg",
+    "large": "https://example.invalid/cover/s/127230.jpg",
+    "color": "#f1a143"
+   },
+   "bannerImage": "https://example.invalid/banner/127230.jpg",
+   "format": "TV",
+   "status": "FINISHED",
+   "episodes": 12,
+   "duration": 24,
+   "season": "FALL",
+   "seasonYear": 2022,
+   "startDate": {
+    "year": 2022,
+    "month": 1,
+    "day": 1
+   },
+   "endDate": {
+    "year": 2022,
+    "month": 3,
+    "day": 30
+   },
+   "genres": [
+    "Action",
+    "Comedy",
+    "Drama",
+    "Horror",
+    "Supernatural"
+   ],
+   "averageScore": 85,
+   "siteUrl": "https://anilist.co/anime/127230",
+   "isAdult": false,
+   "studios": {
+    "nodes": [
+     {
+      "name": "MAPPA"
+     }
+    ]
+   },
+   "nextAiringEpisode": null,
+   "description": "A broke young man fused with his chainsaw devil dog becomes a devil hunter.",
+   "relations": {
+    "edges": []
+   }
+  }
+ ]
+}

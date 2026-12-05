@@ -1,0 +1,605 @@
+#!/usr/bin/env python3
+"""Maratona — servidor local do seu diário de animes.
+
+Como rodar:
+    Windows:  dois cliques em "Iniciar Maratona.bat"
+    Terminal: python server/app.py            (opções: --help)
+
+Só usa a biblioteca padrão do Python 3.8+ (nada para instalar).
+"""
+from __future__ import annotations
+
+import sys
+
+if sys.version_info < (3, 8):
+    print("O Maratona precisa do Python 3.8 ou mais novo. Instale em https://www.python.org/downloads/")
+    sys.exit(1)
+
+import argparse
+import json
+import os
+import re
+import socket
+import threading
+import traceback
+import urllib.request
+import webbrowser
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import parse_qs, unquote, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import config  # noqa: E402
+import library  # noqa: E402
+import store  # noqa: E402
+from anilist import AniListClient, AniListError, MockAniListClient  # noqa: E402
+
+MIME_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".webmanifest": "application/manifest+json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".ico": "image/x-icon",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+CSP = (
+    "default-src 'self'; "
+    "img-src 'self' https: data: blob:; "
+    "style-src 'self' 'unsafe-inline'; "
+    "script-src 'self'; "
+    "connect-src 'self'; "
+    "base-uri 'none'; "
+    "form-action 'none'; "
+    "frame-ancestors 'none'"
+)
+
+LIB: Optional[library.Library] = None
+STATE: Dict[str, Any] = {"port": config.DEFAULT_PORT}
+
+
+# --------------------------------------------------------------------------
+# Rotas da API
+# --------------------------------------------------------------------------
+
+class ApiError(Exception):
+    def __init__(self, message: str, status: int = 400, extra: Optional[Dict[str, Any]] = None):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+        self.extra = extra or {}
+
+
+class RawResponse:
+    def __init__(self, body: bytes, content_type: str, headers: Optional[Dict[str, str]] = None, status: int = 200):
+        self.body = body
+        self.content_type = content_type
+        self.headers = headers or {}
+        self.status = status
+
+
+Route = Tuple[str, "re.Pattern[str]", Callable[..., Any]]
+ROUTES: List[Route] = []
+
+
+def route(method: str, pattern: str):
+    regex = re.compile(pattern)
+
+    def decorator(fn):
+        ROUTES.append((method, regex, fn))
+        return fn
+
+    return decorator
+
+
+def _require_int(value: Any, field: str) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ApiError(f"Campo '{field}' inválido.")
+
+
+def media_to_api(media: Dict[str, Any]) -> Dict[str, Any]:
+    """Formato da API para um resultado de busca (dados ainda não salvos no banco)."""
+    return {
+        "id": media["id"],
+        "idMal": media.get("id_mal"),
+        "title": {
+            "romaji": media.get("title_romaji"),
+            "english": media.get("title_english"),
+            "native": media.get("title_native"),
+        },
+        "synonyms": media.get("synonyms") or [],
+        "format": media.get("format"),
+        "status": media.get("status"),
+        "episodes": media.get("episodes"),
+        "duration": media.get("duration"),
+        "season": media.get("season"),
+        "seasonYear": media.get("season_year"),
+        "averageScore": media.get("average_score"),
+        "cover": {"url": media.get("cover_url"), "color": media.get("cover_color"), "local": None},
+        "siteUrl": media.get("site_url"),
+    }
+
+
+def lan_addresses() -> List[str]:
+    """IPs deste PC na rede local (para abrir no celular)."""
+    ips: List[str] = []
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("10.255.255.255", 1))  # não envia nada; só descobre a placa de rede principal
+            ips.append(s.getsockname()[0])
+        finally:
+            s.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips:
+                ips.append(ip)
+    except OSError:
+        pass
+
+    def private_rank(ip: str) -> int:
+        if ip.startswith("192.168."):
+            return 0
+        if ip.startswith("10."):
+            return 1
+        parts = ip.split(".")
+        if len(parts) == 4 and parts[0] == "172" and parts[1].isdigit() and 16 <= int(parts[1]) <= 31:
+            return 2
+        return 3
+
+    primary = ips[:1]
+    others = sorted((ip for ip in ips[1:]), key=private_rank)
+    result = []
+    for ip in primary + others:
+        if ip.startswith("127.") or ip.startswith("169.254.") or ip == "0.0.0.0" or ip in result:
+            continue
+        result.append(ip)
+    return result
+
+
+@route("GET", r"/api/health")
+def api_health(handler, match, query, body):
+    return {"ok": True, "app": config.APP_NAME, "version": config.APP_VERSION, "anilist": LIB.client.mode}
+
+
+@route("GET", r"/api/library")
+def api_library(handler, match, query, body):
+    with store.db() as conn:
+        entries = store.list_entries(conn)
+    return {"entries": entries, "sync": LIB.sync.status()}
+
+
+@route("POST", r"/api/entries")
+def api_create_entry(handler, match, query, body):
+    anime_id = _require_int(body.get("animeId"), "animeId")
+    status = body.get("status") or "planning"
+    if status not in store.STATUSES:
+        raise ApiError("Status inválido.")
+    LIB.ensure_anime(anime_id)
+    with store.db() as conn:
+        entry_id = store.create_entry(
+            conn, anime_id, status, progress=body.get("progress"), rating=body.get("rating")
+        )
+        entry = store.get_entry_api(conn, entry_id)
+    LIB.sync.trigger()
+    return 201, {"entry": entry}
+
+
+@route("PATCH", r"/api/entries/(\d+)")
+def api_update_entry(handler, match, query, body):
+    entry_id = int(match.group(1))
+    patch = {k: body[k] for k in ("status", "progress", "progressDelta", "rating") if k in body}
+    if not patch:
+        raise ApiError("Nada para atualizar.")
+    with store.db() as conn:
+        flags = store.update_entry(conn, entry_id, patch)
+        entry = store.get_entry_api(conn, entry_id)
+    return {"entry": entry, "flags": flags}
+
+
+@route("DELETE", r"/api/entries/(\d+)")
+def api_delete_entry(handler, match, query, body):
+    with store.db() as conn:
+        removed = store.delete_entry(conn, int(match.group(1)))
+    return {"removed": removed}
+
+
+@route("GET", r"/api/anime/(-?\d+)")
+def api_anime_detail(handler, match, query, body):
+    anime_id = int(match.group(1))
+    row, error = LIB.ensure_detail(anime_id)
+    if row is None:
+        if error:
+            raise error
+        raise ApiError("Anime não encontrado.", 404)
+    with store.db() as conn:
+        anime = store.anime_to_api(row, detail=True)
+        entry_row = store.get_entry_by_anime(conn, anime_id)
+        entry = store.entry_to_api(entry_row, row) if entry_row else None
+        events = store.list_events(conn, anime_id)
+        relations = anime.get("relations") or []
+        status_map = store.library_status_map(conn, [r["id"] for r in relations])
+    for rel in relations:
+        rel["entry"] = status_map.get(rel["id"])
+    return {
+        "anime": anime,
+        "entry": entry,
+        "events": events,
+        "warning": error.message if error else None,
+    }
+
+
+@route("GET", r"/api/search")
+def api_search(handler, match, query, body):
+    text = (query.get("q") or [""])[0].strip()[:100]
+    if len(text) < 2:
+        return {"query": text, "results": []}
+    results = LIB.search(text)
+    with store.db() as conn:
+        status_map = store.library_status_map(conn, [m["id"] for m in results])
+    items = []
+    for media in results:
+        item = media_to_api(media)
+        item["entry"] = status_map.get(media["id"])
+        items.append(item)
+    return {"query": text, "results": items}
+
+
+@route("POST", r"/api/sync")
+def api_sync(handler, match, query, body):
+    started = LIB.sync.trigger(force=bool(body.get("force", True)))
+    return {"started": started, "sync": LIB.sync.status()}
+
+
+@route("GET", r"/api/export")
+def api_export(handler, match, query, body):
+    with store.db() as conn:
+        data = store.export_all(conn)
+    stamp = datetime.now().strftime("%Y-%m-%d")
+    payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+    return RawResponse(
+        payload,
+        "application/json; charset=utf-8",
+        {"Content-Disposition": f'attachment; filename="maratona-backup-{stamp}.json"'},
+    )
+
+
+@route("POST", r"/api/import")
+def api_import(handler, match, query, body):
+    with store.db() as conn:
+        counts = store.import_all(conn, body)
+    LIB.sync.trigger()
+    return {"imported": counts}
+
+
+@route("GET", r"/api/server-info")
+def api_server_info(handler, match, query, body):
+    port = STATE["port"]
+    return {
+        "app": config.APP_NAME,
+        "version": config.APP_VERSION,
+        "port": port,
+        "localUrl": f"http://localhost:{port}",
+        "lanUrls": [f"http://{ip}:{port}" for ip in lan_addresses()],
+    }
+
+
+# --------------------------------------------------------------------------
+# Servidor HTTP
+# --------------------------------------------------------------------------
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = f"{config.APP_NAME}/{config.APP_VERSION}"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+    timeout = 60
+
+    # Silencia o log padrão (uma linha por requisição). Erros aparecem no console.
+    def log_message(self, format, *args):  # noqa: A002
+        pass
+
+    def handle(self):
+        try:
+            super().handle()
+        except (ConnectionError, socket.timeout):
+            pass
+
+    # ---- métodos HTTP ----
+
+    def do_GET(self):
+        self._dispatch("GET")
+
+    def do_HEAD(self):
+        self._dispatch("HEAD")
+
+    def do_POST(self):
+        self._dispatch("POST")
+
+    def do_PATCH(self):
+        self._dispatch("PATCH")
+
+    def do_DELETE(self):
+        self._dispatch("DELETE")
+
+    def do_PUT(self):
+        self._send_json({"error": "Método não suportado."}, 405)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Allow", "GET, HEAD, POST, PATCH, DELETE")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    # ---- roteamento ----
+
+    def _dispatch(self, method: str) -> None:
+        parts = urlsplit(self.path)
+        path = parts.path
+        self._raw_body = b""
+        try:
+            if method in ("POST", "PATCH", "DELETE"):
+                # Lê o corpo sempre (mesmo se a rota não existir) para não bagunçar a conexão.
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if length < 0 or length > config.MAX_REQUEST_BYTES:
+                    self.close_connection = True
+                    self._send_json({"error": "Requisição inválida ou grande demais."}, 413)
+                    return
+                self._raw_body = self.rfile.read(length) if length else b""
+            if path.startswith("/api/"):
+                self._dispatch_api(method if method != "HEAD" else "GET", path, parse_qs(parts.query))
+            elif path.startswith("/covers/"):
+                self._serve_cover(path, head=(method == "HEAD"))
+            elif method in ("GET", "HEAD"):
+                self._serve_static(path, head=(method == "HEAD"))
+            else:
+                self._send_json({"error": "Método não suportado."}, 405)
+        except ConnectionError:
+            pass
+        except Exception:
+            traceback.print_exc()
+            try:
+                self._send_json({"error": "Erro interno do servidor."}, 500)
+            except Exception:
+                pass
+
+    def _dispatch_api(self, method: str, path: str, query: Dict[str, List[str]]) -> None:
+        allowed = False
+        for route_method, regex, fn in ROUTES:
+            match = regex.fullmatch(path)
+            if not match:
+                continue
+            allowed = True
+            if route_method != method:
+                continue
+            try:
+                body = self._read_json() if method in ("POST", "PATCH", "PUT") else {}
+                result = fn(self, match, query, body)
+            except ApiError as exc:
+                self._send_json({"error": exc.message, **exc.extra}, exc.status)
+                return
+            except store.StoreError as exc:
+                self._send_json({"error": exc.message}, exc.status)
+                return
+            except AniListError as exc:
+                status = {"offline": 503, "rate_limit": 429, "not_found": 404, "ssl": 502}.get(exc.kind, 502)
+                extra = {"kind": exc.kind}
+                if exc.retry_after:
+                    extra["retryAfter"] = exc.retry_after
+                self._send_json({"error": exc.message, **extra}, status)
+                return
+            if isinstance(result, RawResponse):
+                self._send_bytes(result.body, result.content_type, result.status, result.headers)
+            elif isinstance(result, tuple):
+                self._send_json(result[1], result[0])
+            else:
+                self._send_json(result, 200)
+            return
+        if allowed:
+            self._send_json({"error": "Método não suportado."}, 405)
+        else:
+            self._send_json({"error": "Rota não encontrada."}, 404)
+
+    def _read_json(self) -> Dict[str, Any]:
+        raw = getattr(self, "_raw_body", b"")
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise ApiError("JSON inválido.")
+        if not isinstance(data, dict):
+            raise ApiError("O corpo da requisição deve ser um objeto JSON.")
+        return data
+
+    # ---- respostas ----
+
+    def _send_bytes(self, body: bytes, content_type: str, status: int = 200,
+                    headers: Optional[Dict[str, str]] = None, head: bool = False) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if not head and self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _send_json(self, obj: Any, status: int = 200) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self._send_bytes(body, "application/json; charset=utf-8", status, {"Cache-Control": "no-store"})
+
+    def _serve_cover(self, path: str, head: bool = False) -> None:
+        match = re.fullmatch(r"/covers/(\d+)", path)
+        if not match:
+            self._send_bytes(b"", "text/plain; charset=utf-8", 404, head=head)
+            return
+        anime_id = int(match.group(1))
+        with store.db() as conn:
+            row = store.get_anime_row(conn, anime_id)
+        url = row["cover_url"] if row else None
+        file_path = None
+        if url:
+            file_path = library.cached_cover(anime_id, url) or library.download_cover(anime_id, url, timeout=8)
+        if not file_path:
+            self._send_bytes(b"", "text/plain; charset=utf-8", 404, {"Cache-Control": "no-store"}, head=head)
+            return
+        ctype = MIME_TYPES.get(file_path.suffix.lower(), "application/octet-stream")
+        self._send_bytes(file_path.read_bytes(), ctype, 200, {"Cache-Control": "public, max-age=604800"}, head=head)
+
+    def _serve_static(self, raw_path: str, head: bool = False) -> None:
+        rel = unquote(raw_path).lstrip("/")
+        if rel == "":
+            rel = "index.html"
+        web_root = config.WEB_DIR.resolve()
+        try:
+            target = (web_root / rel).resolve()
+        except (OSError, ValueError):
+            target = None
+        if target is None or (target != web_root and web_root not in target.parents):
+            self._send_bytes("Não encontrado.".encode("utf-8"), "text/plain; charset=utf-8", 404, head=head)
+            return
+        if target.is_dir():
+            target = target / "index.html"
+        if not target.is_file():
+            self._send_bytes("Não encontrado.".encode("utf-8"), "text/plain; charset=utf-8", 404, head=head)
+            return
+        suffix = target.suffix.lower()
+        ctype = MIME_TYPES.get(suffix, "application/octet-stream")
+        headers = {"Cache-Control": "no-cache" if suffix in (".html", ".js", ".css", ".webmanifest") else "public, max-age=86400"}
+        if suffix == ".html":
+            headers["Content-Security-Policy"] = CSP
+            headers["Referrer-Policy"] = "no-referrer"
+        self._send_bytes(target.read_bytes(), ctype, 200, headers, head=head)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # No Windows, reaproveitar a porta permitiria dois servidores na mesma porta.
+    allow_reuse_address = os.name != "nt"
+
+
+# --------------------------------------------------------------------------
+# Inicialização
+# --------------------------------------------------------------------------
+
+def is_maratona_running(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.5) as resp:
+            return json.loads(resp.read().decode("utf-8")).get("app") == config.APP_NAME
+    except Exception:
+        return False
+
+
+def configure_console() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except Exception:
+            pass
+
+
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Maratona — servidor local do seu diário de animes.")
+    parser.add_argument("--port", type=int, default=config.DEFAULT_PORT, help="porta (padrão: 8765)")
+    parser.add_argument("--host", default=config.DEFAULT_HOST,
+                        help="endereço (padrão: 0.0.0.0 = rede local; use 127.0.0.1 para só este PC)")
+    parser.add_argument("--data-dir", help="pasta dos dados (padrão: ./data)")
+    parser.add_argument("--no-browser", action="store_true", help="não abrir o navegador ao ligar")
+    parser.add_argument("--no-seed", action="store_true", help="começar com a lista vazia")
+    parser.add_argument("--mock", metavar="ARQUIVO", help="usar um AniList simulado (arquivo JSON), sem internet")
+    return parser.parse_args(argv)
+
+
+def build_server(args: argparse.Namespace) -> Tuple[Optional[Server], int, bool]:
+    """Devolve (servidor, porta, já_estava_rodando)."""
+    for port in range(args.port, args.port + 10):
+        try:
+            return Server((args.host, port), Handler), port, False
+        except OSError:
+            if port == args.port and is_maratona_running(port):
+                return None, port, True
+    return None, args.port, False
+
+
+def print_banner(port: int, host: str) -> None:
+    line = "=" * 58
+    print(line)
+    print(f"  {config.APP_NAME} v{config.APP_VERSION} - seu diário de animes")
+    print(line)
+    print(f"  No PC:       http://localhost:{port}")
+    if host in ("0.0.0.0", ""):
+        ips = lan_addresses()
+        if ips:
+            print(f"  No celular:  http://{ips[0]}:{port}   (mesmo Wi-Fi)")
+            for ip in ips[1:3]:
+                print(f"               http://{ip}:{port}")
+        else:
+            print("  No celular:  (não achei o IP da rede; confira se o PC está no Wi-Fi/cabo)")
+    print(f"  Dados:       {config.DATA_DIR}")
+    print(line)
+    print("  Deixe esta janela aberta enquanto usa.")
+    print("  Para desligar: feche a janela ou aperte Ctrl+C.")
+    print()
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    global LIB
+    configure_console()
+    args = parse_args(argv)
+    if args.data_dir:
+        config.DATA_DIR = Path(args.data_dir).expanduser().resolve()
+    if "onedrive" in str(config.DATA_DIR).lower():
+        print("  Aviso: a pasta de dados está dentro do OneDrive. Se der erro de 'banco travado',")
+        print("  mova a pasta do Maratona para fora do OneDrive (ex.: C:\\Maratona).")
+
+    store.init_db(seed=not args.no_seed)
+    client = MockAniListClient(args.mock) if args.mock else AniListClient()
+    LIB = library.Library(client)
+
+    httpd, port, already = build_server(args)
+    local_url = f"http://localhost:{port}"
+    if already:
+        print(f"O {config.APP_NAME} já está ligado em {local_url}. Abrindo o navegador...")
+        if not args.no_browser:
+            webbrowser.open(local_url)
+        return 0
+    if httpd is None:
+        print(f"Não consegui usar as portas {args.port} a {args.port + 9}. Feche outros programas ou use --port.")
+        return 1
+
+    STATE["port"] = port
+    print_banner(port, args.host)
+    LIB.sync.trigger()
+    if not args.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(local_url)).start()
+    try:
+        httpd.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        print("\nDesligando o Maratona. Até a próxima maratona!")
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

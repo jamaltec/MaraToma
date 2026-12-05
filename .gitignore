@@ -1,0 +1,15 @@
+# Seus dados (lista, capas, backups automáticos): ficam só no PC
+data/
+data-*/
+*.db
+*.db-journal
+
+# Python
+__pycache__/
+*.pyc
+
+# Editores e sistema
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
