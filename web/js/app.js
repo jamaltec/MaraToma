@@ -44,6 +44,10 @@ const SORTS = {
     ["rating", "Maior nota"],
     ["title", "A–Z"],
   ],
+  dropped: [
+    ["recent", "Recentes"],
+    ["title", "A–Z"],
+  ],
   diary: [["recent", "Recentes"]],
 };
 
@@ -193,7 +197,7 @@ document.addEventListener(
 // ---------------------------------------------------------------- abas, estatísticas e grade
 
 function renderTabs() {
-  const counts = { watching: 0, planning: 0, completed: 0 };
+  const counts = { watching: 0, planning: 0, completed: 0, dropped: 0 };
   for (const e of state.entries) if (e.status in counts) counts[e.status] += 1;
   $("#tabs").innerHTML = U.TABS.map((t) => {
     const selected = t.key === state.tab;
@@ -203,6 +207,16 @@ function renderTabs() {
       aria-selected="${selected}" style="--tab-color:${t.color}">
       ${t.key === "diary" ? U.icon("calendar", 15) : ""}${esc(t.label)}${count !== "" ? ` <span class="count">${count}</span>` : ""}</button>`;
   }).join("");
+  // No celular as abas rolam para o lado: a escolhida fica sempre à vista.
+  requestAnimationFrame(() => {
+    const bar = $("#tabs");
+    const sel = bar.querySelector(".tab[aria-selected='true']");
+    if (!sel || bar.scrollWidth <= bar.clientWidth) return;
+    const b = bar.getBoundingClientRect();
+    const s = sel.getBoundingClientRect();
+    if (s.right > b.right) bar.scrollLeft += s.right - b.right + 8;
+    else if (s.left < b.left) bar.scrollLeft -= b.left - s.left + 8;
+  });
 }
 
 function renderStats(list) {
@@ -222,6 +236,8 @@ function renderStats(list) {
     const total = list.reduce((sum, e) => sum + U.totalMinutes(e.anime), 0);
     html = `<strong>${n}</strong> na fila`;
     if (total) html += `${sep}<strong>${U.formatMinutes(total)}</strong> de maratona`;
+  } else if (state.tab === "dropped") {
+    html = `<strong>${n}</strong> ${n === 1 ? "abandonado" : "abandonados"}`;
   } else {
     const watched = state.entries.reduce((sum, e) => sum + (e.progress || 0) * (e.anime.duration || 0), 0);
     const rated = list.filter((e) => e.rating);
@@ -337,6 +353,11 @@ const EMPTY = {
   "completed-tv": {
     title: "Nenhuma série assistida ainda",
     text: "Quando você terminar uma temporada, ela aparece aqui.",
+    button: '<button type="button" class="btn" data-action="tab" data-tab="watching">Ver Assistindo</button>',
+  },
+  dropped: {
+    title: "Nada abandonado",
+    text: "Desistiu de algo? Abra o anime ou a série e toque em Abandonar. Ele sai de Assistindo e fica guardado aqui.",
     button: '<button type="button" class="btn" data-action="tab" data-tab="watching">Ver Assistindo</button>',
   },
   completed: {
@@ -1413,7 +1434,11 @@ function renderDetail() {
     html += `<div class="block"><h3 class="block-title">Na sua lista</h3><div class="segmented">
       ${U.STATUS_TABS.map((t) => `<button type="button" data-action="set-status" data-status="${t.key}" aria-pressed="${entry.status === t.key}">
         ${U.icon(U.STATUS[t.key].icon, 16)} ${esc(U.STATUS[t.key].label)}</button>`).join("")}
-    </div></div>`;
+    </div>
+    ${entry.status === "dropped"
+      ? `<p class="drop-note">${U.icon("x", 14)} Você abandonou${U.isTv(anime) ? " esta temporada" : ""}. Toque em Assistindo para voltar.</p>`
+      : `<button type="button" class="drop-btn" data-action="set-status" data-status="dropped">${U.icon("x", 15)} Abandonar</button>`}
+    </div>`;
   } else {
     html += `<div class="block"><h3 class="block-title">Adicionar à lista</h3><div class="segmented add">
       <button type="button" data-action="add" data-status="planning" data-anime="${d.animeId}">${U.icon("clock", 16)} Na fila</button>

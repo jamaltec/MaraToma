@@ -211,9 +211,16 @@ a { color: var(--blue); }
 
 .tab .icon { opacity: 0.85; }
 
+@media (max-width: 720px) {
+  /* Cinco abas não cabem lado a lado no celular: elas rolam para o lado. */
+  .tabs { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: 1 0 auto; padding-left: 10px; padding-right: 10px; }
+}
+
 @media (max-width: 440px) {
   .tabs { padding: 0 2px; }
-  .tab { font-size: 13px; gap: 4px; padding-left: 2px; padding-right: 2px; letter-spacing: 0; }
+  .tab { font-size: 13px; gap: 4px; padding-left: 8px; padding-right: 8px; letter-spacing: 0; }
   .tab .count { min-width: 18px; padding: 1px 5px; font-size: 11px; }
   .tab .icon { display: none; }
 }
@@ -713,6 +720,32 @@ main {
 .segmented button[data-status="planning"][aria-pressed="true"] { background: var(--blue); }
 .segmented button[data-status="completed"][aria-pressed="true"] { background: var(--green); }
 .segmented.add button { border-style: dashed; }
+
+/* Abandonar: discreto, embaixo do status, para não ser tocado sem querer */
+.drop-btn {
+  margin-top: 10px;
+  min-height: 40px;
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-3);
+  font-weight: 600;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.drop-btn:hover { color: var(--danger); border-color: rgba(255, 92, 92, 0.35); }
+.drop-note {
+  margin: 10px 0 0;
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 
 .stepper {
   display: flex;

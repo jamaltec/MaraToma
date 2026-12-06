@@ -9,7 +9,7 @@ Repositório: https://github.com/jamaltec/MaraToma (tags `v0.1` e `v0.2`).
 
 ## Decisões já tomadas (pelo usuário)
 - Dados: **AniList automático** (API GraphQL pública, sem chave): capas, sinopse, episódios e busca para adicionar qualquer anime.
-- Abas: **Assistindo**, **Na fila**, **Assistidos** e **Diário**.
+- Abas: **Assistindo**, **Na fila**, **Assistidos**, **Abandonados** e **Diário**. Abandonados mostra animes e séries juntos (sem seletor); no celular as abas rolam para o lado. O botão **Abandonar** fica embaixo do status, na tela do anime/série (vale para a temporada aberta); para voltar, toca em Assistindo.
 - v0.1: **progresso de episódios** (botão +1) e **nota com estrelas** (0,5 a 5, meias estrelas). Sem review por enquanto.
 - v0.2 (temporadas e Diário):
   - **Um card por temporada** na grade. Cada temporada é um anime separado no AniList. Na tela do anime, as temporadas viram abas **T1, T2…**, mais uma aba **Extras** (filmes, OVAs, especiais).
@@ -131,7 +131,7 @@ O nome novo do projeto é **Maratoma** (o repositório está escrito `MaraToma`)
 - Num clone novo, rode antes do primeiro commit: `git config user.email 356718030+jamaltec@users.noreply.github.com`.
 
 ## Falta fazer
-1. **Importar o Diário do Serializd** (pronto na v0.3.1; falta rodar no servidor com `--aplicar` depois do deploy). O Serializd não exporta: o usuário salvou as 5 páginas do Diário com Ctrl+S (ficam em `Downloads/logs serialz`). `tools/importar_serializd.py PASTA --mapa data/serializd_mapa.json --servidor URL` monta o plano (sem gravar) e `--aplicar` manda para `POST /api/import/serializd`, que faz cópia do banco em `data/backups`, grava cada episódio com data e nota, e usa `imports (source, ext_id)` para nunca duplicar. Animes vão para o AniList pelo mapa (o Serializd numera como o TMDB: Demon Slayer T4 = Swordsmith Village; Hell's Paradise eps 14+ = 2ª temporada). Decisões do usuário: animes como anime; temporada incompleta parada há mais de 60 dias vai para Pausado. Nada do visual do Serializd entra no app.
+1. **Importar o Diário do Serializd** (feito em 06/12/2026: 116 episódios no servidor). O Serializd não exporta: o usuário salvou as 5 páginas do Diário com Ctrl+S (ficam em `Downloads/logs serialz`). `tools/importar_serializd.py PASTA --mapa data/serializd_mapa.json --servidor URL` monta o plano (sem gravar) e `--aplicar` manda para `POST /api/import/serializd`, que faz cópia do banco em `data/backups`, grava cada episódio com data e nota, e usa `imports (source, ext_id)` para nunca duplicar. Animes vão para o AniList pelo mapa (o Serializd numera como o TMDB: Demon Slayer T4 = Swordsmith Village; Hell's Paradise eps 14+ = 2ª temporada). Decisões do usuário: animes como anime; temporada terminada vai para Assistidos e incompleta para Assistindo (o usuário mudou de ideia sobre o Pausado; as 13 incompletas foram movidas). Se rodar o script de novo, use `--pausar-apos 9999`. Nada do visual do Serializd entra no app.
 2. **Acesso fora de casa** (domínio e HTTPS): um passo por vez, e só quando o usuário pedir. A ficha do servidor tem os planos (Oracle Cloud, Tailscale).
 3. **Backup do banco** do servidor. Hoje existem só as cópias automáticas feitas antes de cada migração.
 4. Ideias (o usuário ainda não pediu): reassistir, comentário por episódio, aviso de episódio novo (`nextAiring` já vem do AniList), vários perfis (a tabela `profiles` já existe).

@@ -5,7 +5,7 @@ export const STATUS = {
   planning: { label: "Na fila", short: "Na fila", color: "var(--blue)", icon: "clock" },
   completed: { label: "Assistido", short: "Assistidos", color: "var(--green)", icon: "check" },
   paused: { label: "Pausado", short: "Pausado", color: "var(--text-2)", icon: "pause" },
-  dropped: { label: "Abandonado", short: "Abandonado", color: "var(--text-3)", icon: "x" },
+  dropped: { label: "Abandonado", short: "Abandonados", color: "var(--danger)", icon: "x" },
 };
 
 // Status que dá para escolher na tela do anime.
@@ -15,9 +15,10 @@ export const STATUS_TABS = [
   { key: "completed", label: "Assistidos", hash: "assistidos" },
 ];
 
-// Abas do topo: as três listas + o Diário (episódios com data).
+// Abas do topo: as três listas, os abandonados e o Diário (episódios com data).
 export const TABS = [
   ...STATUS_TABS.map((t) => ({ ...t, color: STATUS[t.key].color })),
+  { key: "dropped", label: "Abandonados", hash: "abandonados", color: STATUS.dropped.color },
   { key: "diary", label: "Diário", hash: "diario", color: "var(--text)" },
 ];
 
