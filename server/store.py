@@ -1,6 +1,7 @@
 """Banco de dados (SQLite) e regras da lista do Maratoma.
 
 - anime:    cópia local dos dados do AniList (título, capa, episódios, temporada...)
+            e também das temporadas de SÉRIES (TMDB): media_type = 'tv', uma linha por temporada
 - entries:  a sua lista (status, progresso, nota), uma linha por anime
 - watches:  cada episódio que você marcou como visto (é o Diário quando tem data)
 - episodes: títulos e datas de cada episódio (cache do Kitsu/MyAnimeList)
@@ -22,7 +23,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import config
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 STATUSES = ("watching", "planning", "completed", "paused", "dropped")
 
@@ -31,7 +32,7 @@ ANIME_COLUMNS = (
     "format", "status", "episodes", "duration", "season", "season_year",
     "start_date", "end_date", "genres", "studios", "average_score",
     "description", "cover_url", "cover_color", "banner_url", "site_url",
-    "next_airing", "relations",
+    "next_airing", "relations", "media_type", "show_id", "imdb_id",
 )
 JSON_COLUMNS = {"synonyms", "genres", "studios", "next_airing", "relations"}
 
@@ -140,6 +141,23 @@ CREATE TABLE IF NOT EXISTS watches (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_watches_active ON watches(profile_id, anime_id, episode) WHERE active = 1;
 CREATE INDEX IF NOT EXISTS idx_watches_anime ON watches(profile_id, anime_id);
 CREATE INDEX IF NOT EXISTS idx_watches_diary ON watches(profile_id, watched_on);
+"""
+
+# Versão 3: séries (TMDB). Cada temporada é uma linha de "anime" com media_type = 'tv'.
+SCHEMA_V3_SQL = """
+ALTER TABLE anime ADD COLUMN media_type TEXT NOT NULL DEFAULT 'anime';  -- 'anime' | 'tv'
+ALTER TABLE anime ADD COLUMN show_id INTEGER;                         -- série no TMDB
+ALTER TABLE anime ADD COLUMN imdb_id TEXT;                            -- para a nota do IMDb (futuro)
+
+CREATE INDEX IF NOT EXISTS idx_anime_show ON anime(show_id);
+
+-- O que já veio de outro app (ex.: Serializd), para importar de novo sem duplicar.
+CREATE TABLE IF NOT EXISTS imports (
+  source     TEXT NOT NULL,
+  ext_id     TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (source, ext_id)
+);
 """
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -264,6 +282,9 @@ def init_db(seed: bool = True) -> Dict[str, Any]:
             conn.executescript(SCHEMA_V2_SQL)
             backfill_watches(conn)
             conn.execute("PRAGMA user_version = 2")
+        if version < 3:
+            conn.executescript(SCHEMA_V3_SQL)
+            conn.execute("PRAGMA user_version = 3")
         conn.execute(
             "INSERT OR IGNORE INTO profiles (id, name, created_at) VALUES (?, ?, ?)",
             (config.DEFAULT_PROFILE_ID, "Eu", now_iso()),
@@ -428,8 +449,12 @@ def _loads(text: Optional[str], default):
 def anime_to_api(row: sqlite3.Row, *, detail: bool = False) -> Dict[str, Any]:
     a = dict(row)
     anime_id = a["id"]
+    media_type = a.get("media_type") or "anime"
     out = {
         "id": anime_id,
+        "mediaType": media_type,
+        "showId": a.get("show_id"),
+        "imdbId": a.get("imdb_id"),
         "idMal": a.get("id_mal"),
         "title": {
             "romaji": a.get("title_romaji"),
@@ -455,7 +480,8 @@ def anime_to_api(row: sqlite3.Row, *, detail: bool = False) -> Dict[str, Any]:
             "local": f"/covers/{anime_id}" if anime_id > 0 and a.get("cover_url") else None,
         },
         "banner": a.get("banner_url"),
-        "siteUrl": a.get("site_url") or (f"https://anilist.co/anime/{anime_id}" if anime_id > 0 else None),
+        "siteUrl": a.get("site_url") or (
+            f"https://anilist.co/anime/{anime_id}" if anime_id > 0 and media_type == "anime" else None),
         "nextAiring": _loads(a.get("next_airing"), None),
         "fetched": bool(a.get("fetched_at")),
         "pendingSync": bool(a.get("seed_query")),
@@ -475,6 +501,73 @@ def save_franchise(conn: sqlite3.Connection, season_ids: List[int], member_ids: 
             "UPDATE anime SET season_number = ?, franchise_checked_at = ? WHERE id = ?",
             (numbers.get(aid), stamp, int(aid)),
         )
+
+
+# --------------------------------------------------------------------------
+# Séries (TMDB): uma linha de "anime" por temporada
+# --------------------------------------------------------------------------
+
+def save_tv_show(conn: sqlite3.Connection, bundle: Dict[str, Any]) -> List[int]:
+    """Grava todas as temporadas de uma série (dados de tmdb.normalize_show) e os episódios."""
+    stamp = now_iso()
+    ids = []
+    for season in bundle.get("seasons") or []:
+        data = {k: v for k, v in season.items() if k in ANIME_COLUMNS or k == "id"}
+        upsert_anime(conn, data, mark_fetched=True)
+        conn.execute(
+            "UPDATE anime SET season_number = ?, franchise_checked_at = ? WHERE id = ?",
+            (season.get("season_number"), stamp, int(season["id"])),
+        )
+        replace_episodes(conn, season["id"], season.get("episodes_list") or [], "TMDB")
+        ids.append(int(season["id"]))
+    return ids
+
+
+def tv_season_rows(conn: sqlite3.Connection, show_id: int) -> List[sqlite3.Row]:
+    """Temporadas de uma série: T1, T2... e por último os especiais (season_number NULL)."""
+    return conn.execute(
+        """SELECT * FROM anime WHERE media_type = 'tv' AND show_id = ?
+           ORDER BY season_number IS NULL, season_number, id""",
+        (int(show_id),),
+    ).fetchall()
+
+
+def show_status_map(conn: sqlite3.Connection, show_ids: Iterable[int],
+                    profile_id: int = config.DEFAULT_PROFILE_ID) -> Dict[int, Dict[str, Any]]:
+    """Para a busca de séries: em que pé você está em cada série (a temporada mais 'viva')."""
+    ids = [int(i) for i in show_ids if i is not None]
+    if not ids:
+        return {}
+    placeholders = ",".join("?" for _ in ids)
+    rows = conn.execute(
+        f"""SELECT a.show_id, a.season_number, e.id, e.anime_id, e.status, e.progress
+            FROM entries e JOIN anime a ON a.id = e.anime_id
+            WHERE e.profile_id = ? AND a.media_type = 'tv' AND a.show_id IN ({placeholders})""",
+        [profile_id] + ids,
+    ).fetchall()
+    rank = {"watching": 0, "paused": 1, "planning": 2, "completed": 3, "dropped": 4}
+    best: Dict[int, Any] = {}
+    for r in rows:
+        key = (rank.get(r["status"], 9), -(r["season_number"] or 0))
+        if r["show_id"] not in best or key < best[r["show_id"]][0]:
+            best[r["show_id"]] = (key, r)
+    return {
+        sid: {"id": r["id"], "animeId": r["anime_id"], "status": r["status"], "progress": r["progress"],
+              "seasonNumber": r["season_number"]}
+        for sid, (_, r) in best.items()
+    }
+
+
+def get_meta(conn: sqlite3.Connection, key: str) -> Optional[str]:
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value: Optional[str]) -> None:
+    if value is None:
+        conn.execute("DELETE FROM meta WHERE key = ?", (key,))
+    else:
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
 
 
 # --------------------------------------------------------------------------
@@ -1066,7 +1159,7 @@ def list_diary(conn: sqlite3.Connection, profile_id: int = config.DEFAULT_PROFIL
                limit: int = 500, offset: int = 0) -> Tuple[List[Dict[str, Any]], bool]:
     rows = conn.execute(
         """SELECT w.*, a.title_romaji, a.title_english, a.title_native, a.cover_url, a.cover_color,
-                  a.format, a.episodes AS total_episodes, a.duration, a.season_number,
+                  a.format, a.episodes AS total_episodes, a.duration, a.season_number, a.media_type, a.show_id,
                   ep.title AS episode_title
            FROM watches w
            JOIN anime a ON a.id = w.anime_id
@@ -1084,6 +1177,8 @@ def list_diary(conn: sqlite3.Connection, profile_id: int = config.DEFAULT_PROFIL
             "episodeTitle": r["episode_title"],
             "anime": {
                 "id": aid,
+                "mediaType": r["media_type"] or "anime",
+                "showId": r["show_id"],
                 "title": {"romaji": r["title_romaji"], "english": r["title_english"], "native": r["title_native"]},
                 "cover": {
                     "url": r["cover_url"],
@@ -1113,7 +1208,7 @@ def stale_anime_ids(conn: sqlite3.Connection, force: bool = False) -> List[int]:
     releasing_cutoff = iso_ago(hours=config.REFRESH_RELEASING_HOURS)
     rows = conn.execute(
         """SELECT a.id, a.status, a.fetched_at FROM anime a
-           WHERE a.id > 0 AND a.seed_query IS NULL
+           WHERE a.id > 0 AND a.seed_query IS NULL AND a.media_type = 'anime'
              AND a.id IN (SELECT anime_id FROM entries)""",
     ).fetchall()
     ids = []
@@ -1126,6 +1221,27 @@ def stale_anime_ids(conn: sqlite3.Connection, force: bool = False) -> List[int]:
         elif fetched < finished_cutoff:
             ids.append(r["id"])
     return ids
+
+
+def stale_tv_show_ids(conn: sqlite3.Connection, force: bool = False) -> List[int]:
+    """Séries da sua lista com dados velhos (em lançamento: 12 h; o resto: 14 dias)."""
+    finished_cutoff = iso_ago(days=config.REFRESH_FINISHED_DAYS)
+    releasing_cutoff = iso_ago(hours=config.REFRESH_RELEASING_HOURS)
+    rows = conn.execute(
+        """SELECT a.show_id, a.status, a.fetched_at FROM anime a
+           WHERE a.media_type = 'tv' AND a.show_id IS NOT NULL
+             AND a.show_id IN (SELECT a2.show_id FROM anime a2 JOIN entries e ON e.anime_id = a2.id
+                               WHERE a2.media_type = 'tv')""",
+    ).fetchall()
+    out: List[int] = []
+    for r in rows:
+        fetched = r["fetched_at"] or ""
+        stale = (force or not fetched
+                 or (r["status"] in ("RELEASING", "NOT_YET_RELEASED") and fetched < releasing_cutoff)
+                 or fetched < finished_cutoff)
+        if stale and r["show_id"] not in out:
+            out.append(r["show_id"])
+    return out
 
 
 def library_cover_targets(conn: sqlite3.Connection) -> List[Tuple[int, str]]:
@@ -1142,6 +1258,7 @@ def franchise_pending_ids(conn: sqlite3.Connection, profile_id: int = config.DEF
     rows = conn.execute(
         """SELECT a.id FROM anime a JOIN entries e ON e.anime_id = a.id
            WHERE e.profile_id = ? AND a.id > 0 AND a.seed_query IS NULL AND a.franchise_checked_at IS NULL
+             AND a.media_type = 'anime'
            ORDER BY CASE e.status WHEN 'watching' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END, e.updated_at DESC""",
         (profile_id,),
     ).fetchall()
@@ -1224,8 +1341,10 @@ def import_all(conn: sqlite3.Connection, payload: Dict[str, Any]) -> Dict[str, i
         data = {k: a.get(k) for k in ANIME_COLUMNS if k in a}
         data["id"] = a["id"]
         upsert_anime(conn, data, mark_fetched=False)
-        conn.execute("UPDATE anime SET fetched_at = ?, relations_fetched_at = ?, seed_query = ? WHERE id = ?",
-                     (a.get("fetched_at"), a.get("relations_fetched_at"), a.get("seed_query"), a["id"]))
+        conn.execute("UPDATE anime SET fetched_at = ?, relations_fetched_at = ?, seed_query = ?, "
+                     "season_number = COALESCE(?, season_number) WHERE id = ?",
+                     (a.get("fetched_at"), a.get("relations_fetched_at"), a.get("seed_query"),
+                      a.get("season_number") if isinstance(a.get("season_number"), int) else None, a["id"]))
         counts["anime"] += 1
 
     known_profiles = {r["id"] for r in conn.execute("SELECT id FROM profiles")}

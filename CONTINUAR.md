@@ -21,6 +21,13 @@ Repositório: https://github.com/jamaltec/MaraToma (tags `v0.1` e `v0.2`).
   - Os animes que já estavam como Assistidos na v0.1 contam como vistos, sem data, e por isso não entram no Diário.
   - Ainda não há reassistir nem comentário.
   - O número da temporada vem da cadeia anterior/continuação do AniList.
+- v0.3 (séries, 06/12/2026):
+  - Fonte: **TMDB** (o usuário escolheu depois de comparar com IMDb e TVmaze: tem recomendados, média, português e o mesmo ID do Serializd). Animes continuam no AniList. O IMDb fica para depois, só como segunda nota (arquivo `title.ratings`).
+  - **Mesmo padrão dos animes**: cada temporada é uma linha de `anime` com `media_type = 'tv'`, um card por temporada, abas T1, T2… e **Extras** (os especiais, temporada 0), episódio por episódio, +1, estrelas e Diário.
+  - **Assistindo** e **Diário** mostram os dois juntos. **Na fila**, **Assistidos** e a busca têm o seletor **Animes | Séries** (preferência `media` no navegador).
+  - Títulos de série: o nome em **português** aparece; o inglês fica como segundo título. A opção Inglês/Romaji vale só para anime.
+  - Na busca, uma série só tem **Fila** e **Assistindo** (valem para a T1). As outras temporadas ficam nas abas.
+  - Chave do TMDB: variável `MARATOMA_TMDB_KEY` (ou `TMDB_API_KEY`) ou colada no menu **⋯ → Séries (TMDB)** (fica em `meta.tmdb_key`, nunca volta inteira pela API). Os dois repositórios são públicos: a chave nunca vai para o Git.
 - Servidor: **PC com Windows**. Python 3.8+ **só com a biblioteca padrão**, nada de pip.
 - Idioma da interface: português (Brasil). O usuário tem TDAH: telas diretas, uma próxima ação óbvia e vitórias visíveis.
 
@@ -30,6 +37,7 @@ Repositório: https://github.com/jamaltec/MaraToma (tags `v0.1` e `v0.2`).
 | `server/config.py` | constantes (porta 8765, pastas, prazos de atualização, versão) |
 | `server/anilist.py` | cliente GraphQL real e `MockAniListClient`, normalização, comparação de títulos, `fetch_many_detail` (várias mídias com relações) |
 | `server/episode_titles.py` | títulos e datas de cada episódio: `KitsuClient` (aceita o ID do AniList), `JikanClient` (ID do MAL), `EpisodeTitles` (tenta em ordem), `MockEpisodeTitles` |
+| `server/tmdb.py` | séries: `TMDBClient` (busca, `fetch_show` = série + temporadas + episódios em 2 ou 3 chamadas), `normalize_show`, `MockTMDBClient`, `tv_id()` (= `TV_ID_BASE` + ID da temporada no TMDB) |
 | `server/seed_data.py` | os 14 animes iniciais |
 | `server/store.py` | SQLite **schema v2** (com cópia automática em `data/backups/` antes de migrar), regras da lista, episódios vistos (`watches`), Diário, "Desfazer" com recibo (`Change`), export/import |
 | `server/library.py` | sincronização em segundo plano, cache de capas, `episodes()` (cache dos títulos: 30 dias para finalizados e 12 h para os em lançamento), `franchise()` (monta T1…Tn e Extras), cálculo das temporadas da lista em segundo plano (2,5 s entre consultas) |
@@ -38,12 +46,15 @@ Repositório: https://github.com/jamaltec/MaraToma (tags `v0.1` e `v0.2`).
 | `web/js/util.js` | rótulos em português, datas (`formatDay`, `monthLabel`, `todayStr`), `episodeCode` ("T2 E10"), ícones |
 | `web/js/api.js`, `web/js/qr.js` | cliente da API e QR Code próprio |
 | `web/index.html`, `web/css/app.css` | casca da página (sem script inline) e tema escuro, celular primeiro |
-| `tests/` | **63 testes** `unittest` (`test_store`, `test_api`, `test_episodes`) + fixtures `anilist_mock.json` e `episodes_mock.json` (títulos inventados). **Todos passando** |
+| `tests/` | **86 testes** (`test_tv.py` + fixture `tmdb_mock.json`, séries inventadas); `unittest` (`test_store`, `test_api`, `test_episodes`) + fixtures `anilist_mock.json` e `episodes_mock.json` (títulos inventados). **Todos passando** |
 | `.claude/launch.json` | servidores de teste para o painel do navegador (não vai para o Git) |
 
 Rodar os testes: `python -m unittest discover -s tests -v`
 
-## Modelo de dados (v2)
+## Modelo de dados (v3)
+- v3: `anime.media_type` ('anime' | 'tv'), `anime.show_id` (série no TMDB), `anime.imdb_id`; tabela `imports (source, ext_id)`.
+- Série: o ID da linha é `1_000_000_000 + ID da temporada no TMDB` (`config.TV_ID_BASE`), para nunca bater com o AniList. `season_number` vem direto do TMDB (especiais = NULL, vão para Extras). Para séries, `title_english` = nome em português, `title_romaji` = inglês, `title_native` = original.
+- Séries nunca entram na atualização do AniList nem no cálculo de franquia (filtro `media_type = 'anime'`). A sincronização tem a etapa `refresh_tv` (pula sem chave).
 - `watches`: uma linha por episódio visto, com `episode`, `watched_on` (AAAA-MM-DD ou NULL), `rating` (1 a 10) e `active`.
   - `entries.progress` é sempre a **contagem de watches ativos**.
   - `watched_on` NULL quer dizer visto sem data, e por isso fica fora do Diário.
@@ -77,6 +88,10 @@ Rodar os testes: `python -m unittest discover -s tests -v`
 - `PATCH /api/watches/:id` `{watchedOn?, rating?}` → `{watch}`; `DELETE /api/watches/:id` → `{animeId, entry, flags, undo}`
 - `GET /api/diary?offset=&limit=` → `{items:[watch + episodeTitle + anime{id,title,cover,format,episodes,duration,seasonNumber}], hasMore, nextOffset}`
 - `POST /api/undo` `{token}` → `{animeId, entry}`
+- `GET /api/search?q=&type=tv` → séries do TMDB: `{id: null, showId, mediaType: "tv", entry: {animeId, status, seasonNumber}|null …}`. Sem chave: 409 `{kind: "no_key"}`.
+- `POST /api/tv/:showId/open` → grava as temporadas e devolve `{openId, anime, seasons, warning}` (abre a temporada em que você está, ou a T1).
+- `GET|POST|DELETE /api/settings/tmdb` → `{configured, source: env|app|mock, hint: "…1234"}`; o POST testa a chave antes de salvar.
+- O resto (`/api/anime/:id`, episódios, franquia, watches, entradas) é o mesmo para séries, usando o ID da temporada.
 
 ## Testado (05/12/2026)
 - **Mock, no painel do navegador, no PC e no celular (375 px):**
@@ -116,12 +131,7 @@ O nome novo do projeto é **Maratoma** (o repositório está escrito `MaraToma`)
 - Num clone novo, rode antes do primeiro commit: `git config user.email 356718030+jamaltec@users.noreply.github.com`.
 
 ## Falta fazer
-1. **Séries + importar do Serializd** (pedido em 06/12/2026, ainda não começado). Decisões do usuário:
-   - As abas **Assistindo** e **Diário** mostram séries e animes juntos. **Na fila** e **Assistidos** ganham um seletor "Animes | Séries" no topo.
-   - O resto segue o modelo dos animes: um card por temporada, abas T1, T2…, episódio por episódio, +1 e estrelas.
-   - O usuário usava o app **Serializd** (dados do TMDB) e quer levar o Diário dele para o banco do servidor.
-   - Já testado: a API não oficial `https://serializd.onrender.com/api/` responde sem login (cabeçalho `X-Requested-With: serializd_vercel`). Rotas: `user/{usuario}/diary` (com `totalPages`), `show/{tmdbId}`, `show/{tmdbId}/season/{n}` (episódios com título). `www.serializd.com/api` fica atrás do Cloudflare.
-   - Proposta (ainda não aprovada): **TVmaze** como fonte das séries (oficial, sem chave), Serializd só na importação, que vira um botão no menu e roda no próprio servidor.
+1. **Importar o Diário do Serializd** (esperando os arquivos do usuário). O Serializd é **só a origem dos registros antigos**: nada do visual ou do modelo dele entra no app. O usuário vai mandar os arquivos; aí é ler o formato e gravar cada registro como `watches` com data (e nota), na temporada certa. A tabela `imports (source, ext_id)` já existe para importar de novo sem duplicar. O usuário NÃO quer buscar pelo site/API do Serializd.
 2. **Acesso fora de casa** (domínio e HTTPS): um passo por vez, e só quando o usuário pedir. A ficha do servidor tem os planos (Oracle Cloud, Tailscale).
 3. **Backup do banco** do servidor. Hoje existem só as cópias automáticas feitas antes de cada migração.
 4. Ideias (o usuário ainda não pediu): reassistir, comentário por episódio, aviso de episódio novo (`nextAiring` já vem do AniList), vários perfis (a tabela `profiles` já existe).

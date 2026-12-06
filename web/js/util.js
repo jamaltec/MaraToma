@@ -106,7 +106,15 @@ export const RELATIONS = {
   SPIN_OFF: "Spin-off",
   ALTERNATIVE: "Versão alternativa",
   SUMMARY: "Resumo",
+  SPECIALS: "Especiais",
 };
+
+// Animes (AniList) ou séries (TMDB). Cada temporada de série é um "anime" com mediaType "tv".
+export const MEDIA = {
+  anime: { label: "Animes", one: "anime", source: "AniList" },
+  tv: { label: "Séries", one: "série", source: "TMDB" },
+};
+export const isTv = (item) => !!item && item.mediaType === "tv";
 
 export const formatLabel = (f) => FORMATS[f] || f || "";
 export const airingLabel = (s) => AIRING[s] || "";
@@ -136,6 +144,8 @@ export function plural(n, singular, pluralForm) {
 
 export function displayTitle(anime, lang = "english") {
   const t = (anime && anime.title) || {};
+  // Séries: english = nome em português, romaji = inglês (a opção Inglês/Romaji é só para anime).
+  if (isTv(anime)) return t.english || t.romaji || t.native || "Sem título";
   const primary = lang === "romaji" ? t.romaji || t.english : t.english || t.romaji;
   return primary || t.native || "Sem título";
 }
@@ -143,6 +153,10 @@ export function displayTitle(anime, lang = "english") {
 export function secondaryTitle(anime, lang = "english") {
   const t = (anime && anime.title) || {};
   const main = displayTitle(anime, lang);
+  if (isTv(anime)) {
+    const other = [t.romaji, t.native].find((x) => x && x.toLowerCase() !== main.toLowerCase());
+    return other || "";
+  }
   const other = lang === "romaji" ? t.english : t.romaji;
   if (other && other.toLowerCase() !== main.toLowerCase()) return other;
   return t.native && t.native !== main ? t.native : "";

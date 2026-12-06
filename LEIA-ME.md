@@ -1,6 +1,6 @@
 # Maratoma
 
-Seu diário de animes. Roda no seu PC e abre no celular pela rede de casa.
+Seu diário de animes e séries. Roda no seu PC (ou no servidor de casa) e abre no celular pela rede de casa.
 
 ---
 
@@ -47,10 +47,23 @@ O endereço também aparece na janela preta, na linha "No celular".
 - **Assistidos**: toque na capa para dar nota (de meia a 5 estrelas; dá para arrastar o dedo).
 - **Diário**: cada episódio que você marca aparece aqui com a data, separado por mês. Toque numa linha para trocar a data ou dar nota ao episódio.
 - **Episódios e temporadas**: toque na capa de um anime. Em cima ficam as abas **T1, T2, T3…** e **Extras** (filmes, OVAs). Embaixo, a lista de episódios: toque no círculo para marcar. **Marcar T1 como vista** marca a temporada inteira.
-- **Buscar**: digite o nome na barra de cima e toque em **Fila**, **Assistindo** ou **Já vi**.
+- **Buscar**: digite o nome na barra de cima, escolha **Animes** ou **Séries** e toque em **Fila**, **Assistindo** ou **Já vi**.
+- **Séries**: funcionam igual aos animes, com um card por temporada (selo **T1**, **T2**…). **Assistindo** e **Diário** mostram animes e séries juntos; **Na fila** e **Assistidos** têm o seletor **Animes | Séries**.
 - Errou? Quase tudo tem **Desfazer** na mensagem que aparece embaixo.
 
-> Os animes que você já tinha como Assistidos antes da versão 0.2 contam como vistos, mas não entram no Diário (não sabemos a data). Os títulos dos episódios vêm do [Kitsu](https://kitsu.io) (em inglês).
+> Os animes que você já tinha como Assistidos antes da versão 0.2 contam como vistos, mas não entram no Diário (não sabemos a data). Os títulos dos episódios de anime vêm do [Kitsu](https://kitsu.io) (em inglês).
+
+### Séries: chave grátis do TMDB (uma vez só)
+
+Os dados das séries (capas, temporadas, episódios, sinopse em português) vêm do [TMDB](https://www.themoviedb.org), que pede uma chave grátis para uso pessoal.
+
+1. Crie uma conta em themoviedb.org.
+2. Abra **Configurações → API** e peça uma chave de uso pessoal.
+3. No Maratoma, toque em **⋯ → Séries (TMDB)**, cole a **Chave da API** e toque em **Salvar chave**.
+
+A chave fica guardada só no banco do servidor e nunca vai para o GitHub. No Docker, também dá para passar a chave pela variável `MARATOMA_TMDB_KEY` (use um segredo do Komodo, não escreva a chave no compose).
+
+Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.
 
 ---
 

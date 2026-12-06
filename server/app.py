@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import library  # noqa: E402
 import store  # noqa: E402
+import tmdb  # noqa: E402
 from anilist import AniListClient, AniListError, MockAniListClient  # noqa: E402
 from episode_titles import EpisodeTitles, MockEpisodeTitles  # noqa: E402
 
@@ -176,7 +177,8 @@ def lan_addresses() -> List[str]:
 
 @route("GET", r"/api/health")
 def api_health(handler, match, query, body):
-    return {"ok": True, "app": config.APP_NAME, "version": config.APP_VERSION, "anilist": LIB.client.mode}
+    return {"ok": True, "app": config.APP_NAME, "version": config.APP_VERSION, "anilist": LIB.client.mode,
+            "tmdb": bool(LIB.tv and LIB.tv.configured())}
 
 
 @route("GET", r"/api/library")
@@ -343,8 +345,16 @@ def api_anime_detail(handler, match, query, body):
 @route("GET", r"/api/search")
 def api_search(handler, match, query, body):
     text = (query.get("q") or [""])[0].strip()[:100]
+    kind = "tv" if (query.get("type") or [""])[0] == "tv" else "anime"
     if len(text) < 2:
-        return {"query": text, "results": []}
+        return {"query": text, "type": kind, "results": []}
+    if kind == "tv":
+        results = LIB.search(text, "tv")
+        with store.db() as conn:
+            status_map = store.show_status_map(conn, [r["showId"] for r in results])
+        for item in results:
+            item["entry"] = status_map.get(item["showId"])
+        return {"query": text, "type": kind, "results": results}
     results = LIB.search(text)
     with store.db() as conn:
         status_map = store.library_status_map(conn, [m["id"] for m in results])
@@ -353,7 +363,65 @@ def api_search(handler, match, query, body):
         item = media_to_api(media)
         item["entry"] = status_map.get(media["id"])
         items.append(item)
-    return {"query": text, "results": items}
+    return {"query": text, "type": kind, "results": items}
+
+
+# ---- séries ----
+
+@route("POST", r"/api/tv/(\d+)/open")
+def api_tv_open(handler, match, query, body):
+    """Série escolhida na busca: grava as temporadas e diz qual abrir (a sua, ou a T1)."""
+    return LIB.resolve_show(int(match.group(1)))
+
+
+def tmdb_key() -> Optional[str]:
+    """Chave do TMDB: variável de ambiente (servidor) ou a colada no menu do app."""
+    for name in config.TMDB_KEY_ENV:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    try:
+        with store.db() as conn:
+            return store.get_meta(conn, "tmdb_key") or None
+    except Exception:
+        return None
+
+
+def _tmdb_status() -> Dict[str, Any]:
+    from_env = any(os.environ.get(n, "").strip() for n in config.TMDB_KEY_ENV)
+    key = tmdb_key()
+    configured = bool(LIB is not None and LIB.tv is not None and LIB.tv.configured())
+    return {
+        "configured": configured,
+        "source": "env" if from_env else ("app" if key else ("mock" if configured else None)),
+        "hint": f"…{key[-4:]}" if key and len(key) > 8 else None,  # nunca devolve a chave inteira
+    }
+
+
+@route("GET", r"/api/settings/tmdb")
+def api_tmdb_status(handler, match, query, body):
+    return _tmdb_status()
+
+
+@route("POST", r"/api/settings/tmdb")
+def api_tmdb_save(handler, match, query, body):
+    key = str(body.get("key") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._\-]{20,600}", key):
+        raise ApiError("Essa chave não parece do TMDB. Copie a 'Chave da API' ou o 'Token de leitura'.")
+    if LIB.tv is None:
+        raise ApiError("Séries não estão disponíveis neste servidor.", 503)
+    LIB.tv.check_key(key)
+    with store.db() as conn:
+        store.set_meta(conn, "tmdb_key", key)
+    LIB.sync.trigger()
+    return _tmdb_status()
+
+
+@route("DELETE", r"/api/settings/tmdb")
+def api_tmdb_delete(handler, match, query, body):
+    with store.db() as conn:
+        store.set_meta(conn, "tmdb_key", None)
+    return _tmdb_status()
 
 
 @route("POST", r"/api/sync")
@@ -497,7 +565,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": exc.message}, exc.status)
                 return
             except AniListError as exc:
-                status = {"offline": 503, "rate_limit": 429, "not_found": 404, "ssl": 502}.get(exc.kind, 502)
+                status = {"offline": 503, "rate_limit": 429, "not_found": 404, "ssl": 502,
+                          "no_key": 409, "auth": 400}.get(exc.kind, 502)
                 extra = {"kind": exc.kind}
                 if exc.retry_after:
                     extra["retryAfter"] = exc.retry_after
@@ -675,10 +744,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.mock:
         client = MockAniListClient(args.mock)
         titles = MockEpisodeTitles(str(Path(args.mock).with_name("episodes_mock.json")))
+        tv_fixture = Path(args.mock).with_name("tmdb_mock.json")
+        tv = tmdb.MockTMDBClient(str(tv_fixture)) if tv_fixture.exists() else None
     else:
         client = AniListClient()
         titles = EpisodeTitles()
-    LIB = library.Library(client, titles)
+        tv = tmdb.TMDBClient(tmdb_key)
+    LIB = library.Library(client, titles, tv)
 
     httpd, port, already = build_server(args)
     local_url = f"http://localhost:{port}"

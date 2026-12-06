@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import anilist
 import config
 import store
+import tmdb
 from anilist import AniListError
 from episode_titles import EpisodeSourceError
 
@@ -96,8 +97,9 @@ def download_cover(anime_id: int, url: Optional[str], timeout: int = 10) -> Opti
 # --------------------------------------------------------------------------
 
 class SyncManager:
-    def __init__(self, client):
+    def __init__(self, client, tv=None):
         self.client = client
+        self.tv = tv
         self.on_done: Optional[Callable[[], None]] = None
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
@@ -142,6 +144,7 @@ class SyncManager:
             try:
                 self.resolve_seeds()
                 self.refresh_library(force=force)
+                self.refresh_tv(force=force)
                 self.prefetch_covers()
             except AniListError as exc:
                 error = exc.message
@@ -242,6 +245,22 @@ class SyncManager:
             for media in found.values():
                 store.upsert_anime(conn, media, mark_fetched=True)
 
+    def refresh_tv(self, force: bool = False) -> None:
+        """Séries da lista: episódios novos, capas e sinopses (sem chave do TMDB, pula)."""
+        if self.tv is None or not self.tv.configured():
+            return
+        with store.db() as conn:
+            show_ids = store.stale_tv_show_ids(conn, force=force)
+        for show_id in show_ids:
+            try:
+                bundle = self.tv.fetch_show(show_id)
+            except tmdb.TMDBError as exc:
+                if exc.kind == "not_found":
+                    continue
+                raise
+            with store.db() as conn:
+                store.save_tv_show(conn, bundle)
+
     def prefetch_covers(self) -> None:
         with store.db() as conn:
             targets = store.library_cover_targets(conn)
@@ -261,17 +280,113 @@ class Library:
     EPISODES_REFRESH_HOURS = 12     # animes em lançamento
     FRANCHISE_MAX_NODES = 30
 
-    def __init__(self, client, titles=None):
+    def __init__(self, client, titles=None, tv=None):
         self.client = client
         self.titles = titles
-        self.sync = SyncManager(client)
+        self.tv = tv
+        self.sync = SyncManager(client, tv)
         self.sync.on_done = self.resolve_franchises_background
         self._search_cache: "OrderedDict[int, Dict[str, Any]]" = OrderedDict()
         self._cache_lock = threading.Lock()
         self._franchise_thread: Optional[threading.Thread] = None
         self._franchise_lock = threading.Lock()
 
-    def search(self, text: str) -> List[Dict[str, Any]]:
+    # ---- séries (TMDB) ----
+
+    def _tv_client(self):
+        if self.tv is None:
+            raise tmdb.TMDBError(tmdb.NO_KEY_MESSAGE, "no_key")
+        return self.tv
+
+    def refresh_show(self, show_id: int) -> List[int]:
+        """Busca a série no TMDB e grava todas as temporadas. Devolve os IDs das temporadas."""
+        bundle = self._tv_client().fetch_show(int(show_id))
+        with store.db() as conn:
+            return store.save_tv_show(conn, bundle)
+
+    @staticmethod
+    def _tv_stale(row) -> bool:
+        fetched = row["fetched_at"] or ""
+        if not fetched:
+            return True
+        if row["status"] in ("RELEASING", "NOT_YET_RELEASED"):
+            return fetched < store.iso_ago(hours=config.REFRESH_RELEASING_HOURS)
+        return fetched < store.iso_ago(days=config.REFRESH_FINISHED_DAYS)
+
+    def _refresh_tv_row(self, row):
+        """Atualiza a série de uma temporada se os dados estiverem velhos. Devolve (linha, erro)."""
+        if row is None or not row["show_id"] or not self._tv_stale(row):
+            return row, None
+        try:
+            self.refresh_show(row["show_id"])
+        except tmdb.TMDBError as exc:
+            return row, exc
+        with store.db() as conn:
+            return store.get_anime_row(conn, row["id"]), None
+
+    def resolve_show(self, show_id: int) -> Dict[str, Any]:
+        """Abre uma série da busca: garante as temporadas no banco e diz qual abrir."""
+        with store.db() as conn:
+            rows = store.tv_season_rows(conn, show_id)
+        warning = None
+        if not rows or any(self._tv_stale(r) for r in rows):
+            try:
+                self.refresh_show(show_id)
+            except tmdb.TMDBError as exc:
+                if not rows:
+                    raise
+                warning = exc.message
+            with store.db() as conn:
+                rows = store.tv_season_rows(conn, show_id)
+        with store.db() as conn:
+            status = store.library_status_map(conn, [r["id"] for r in rows])
+        seasons = [r for r in rows if r["season_number"]]
+        # Abre a temporada em que você está; se não tiver nenhuma na lista, a T1.
+        rank = {"watching": 0, "paused": 1, "planning": 2, "completed": 3, "dropped": 4}
+        mine = sorted((r for r in seasons if r["id"] in status),
+                      key=lambda r: (rank.get(status[r["id"]]["status"], 9), -(r["season_number"] or 0)))
+        target = mine[0] if mine else (seasons[0] if seasons else (rows[0] if rows else None))
+        if target is None:
+            raise tmdb.TMDBError("O TMDB ainda não tem temporadas dessa série.", "not_found")
+        return {
+            "showId": int(show_id),
+            "openId": target["id"],
+            "anime": store.anime_to_api(target),
+            "seasons": [{"id": r["id"], "number": r["season_number"]} for r in seasons],
+            "warning": warning,
+        }
+
+    def _tv_franchise(self, anime_id: int, row) -> Dict[str, Any]:
+        """Abas T1, T2... de uma série (e os especiais em Extras), igual aos animes."""
+        row, error = self._refresh_tv_row(row)
+        with store.db() as conn:
+            rows = store.tv_season_rows(conn, row["show_id"]) if row["show_id"] else [row]
+            status_map = store.library_status_map(conn, [r["id"] for r in rows])
+
+        def summary(r) -> Dict[str, Any]:
+            a = store.anime_to_api(r)
+            out = {k: a[k] for k in ("id", "mediaType", "title", "format", "episodes", "seasonYear", "status",
+                                     "cover", "startDate")}
+            out["entry"] = status_map.get(r["id"])
+            return out
+
+        seasons, extras = [], []
+        for r in rows:
+            m = summary(r)
+            if r["season_number"]:
+                m["number"] = r["season_number"]
+                seasons.append(m)
+            else:
+                m["relation"] = "SPECIALS"
+                extras.append(m)
+        return {"animeId": anime_id, "seasons": seasons, "extras": extras,
+                "warning": error.message if error else None}
+
+    # ---- busca ----
+
+    def search(self, text: str, media: str = "anime") -> List[Dict[str, Any]]:
+        if media == "tv":
+            return self._tv_client().search(text, limit=20)
         results = self.client.search(text, limit=20)
         with self._cache_lock:
             for media in results:
@@ -290,6 +405,9 @@ class Library:
         with store.db() as conn:
             if store.get_anime_row(conn, anime_id):
                 return
+        if tmdb.is_tv_id(anime_id):
+            # Temporadas de série entram no banco quando a série é aberta (resolve_show).
+            raise store.StoreError("Temporada não encontrada. Abra a série pela busca de novo.", 404)
         media = self._cached_search_result(anime_id)
         if media:
             with store.db() as conn:
@@ -304,6 +422,10 @@ class Library:
         """Devolve (linha do banco, erro). Busca sinopse/temporadas se faltar ou estiver velho."""
         with store.db() as conn:
             row = store.get_anime_row(conn, anime_id)
+        if row is not None and row["media_type"] == "tv":
+            return self._refresh_tv_row(row)
+        if row is None and tmdb.is_tv_id(anime_id):
+            return None, None
         if anime_id <= 0 or (row is not None and row["seed_query"]):
             # Ainda não confirmado no AniList: a sincronização cuida disso.
             return row, None
@@ -348,7 +470,11 @@ class Library:
             return None
         warning = None
         confirmed = anime_id > 0 and not row["seed_query"]
-        if confirmed and self.titles is not None and self._episodes_stale(row):
+        if row["media_type"] == "tv":
+            # Séries: os episódios vêm junto com a série (TMDB), nada de Kitsu.
+            row, error = self._refresh_tv_row(row)
+            warning = error.message if error else None
+        elif confirmed and self.titles is not None and self._episodes_stale(row):
             try:
                 items, source = self.titles.episodes(anime_id, row["id_mal"], row["episodes"])
             except EpisodeSourceError as exc:
@@ -400,6 +526,10 @@ class Library:
 
     def franchise(self, anime_id: int, throttle: float = 0.0) -> Dict[str, Any]:
         """Monta T1, T2... e Extras seguindo as relações "anterior/continuação" do AniList."""
+        with store.db() as conn:
+            first = store.get_anime_row(conn, anime_id)
+        if first is not None and first["media_type"] == "tv":
+            return self._tv_franchise(anime_id, first)
         stale_before = store.iso_ago(days=config.REFRESH_RELATIONS_DAYS)
         rows: Dict[int, Any] = {}
         edges: Dict[int, Dict[str, Any]] = {}

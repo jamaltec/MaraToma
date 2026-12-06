@@ -5,8 +5,8 @@ Tudo que pode mudar de uma instalação para outra fica aqui, num lugar só.
 from pathlib import Path
 
 APP_NAME = "Maratoma"
-APP_VERSION = "0.2.0"
-USER_AGENT = f"{APP_NAME}/{APP_VERSION} (rastreador pessoal de animes)"
+APP_VERSION = "0.3.0"
+USER_AGENT = f"{APP_NAME}/{APP_VERSION} (rastreador pessoal de animes e séries)"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT_DIR / "web"
@@ -20,6 +20,17 @@ DEFAULT_PORT = 8765
 
 ANILIST_URL = "https://graphql.anilist.co"
 HTTP_TIMEOUT = 15  # segundos
+
+# Séries (TMDB). A chave é grátis (themoviedb.org > Configurações > API) e NUNCA vai para o Git:
+# vem da variável de ambiente abaixo ou é colada no menu do app (fica no banco).
+TMDB_URL = "https://api.themoviedb.org/3"
+TMDB_IMAGE_URL = "https://image.tmdb.org/t/p"
+TMDB_KEY_ENV = ("MARATOMA_TMDB_KEY", "TMDB_API_KEY")
+TMDB_LANGUAGE = "pt-BR"
+
+# Cada temporada de série vira uma linha na tabela "anime", como as temporadas de anime.
+# O ID é este número + o ID da temporada no TMDB, para nunca bater com um ID do AniList.
+TV_ID_BASE = 1_000_000_000
 
 # Quando atualizar os dados vindos do AniList.
 REFRESH_FINISHED_DAYS = 14     # animes já finalizados

@@ -36,7 +36,12 @@ async function request(method, url, body, { signal } = {}) {
 export const api = {
   library: () => request("GET", "/api/library"),
   anime: (id) => request("GET", `/api/anime/${id}`),
-  search: (q, signal) => request("GET", `/api/search?q=${encodeURIComponent(q)}`, undefined, { signal }),
+  search: (q, type, signal) =>
+    request("GET", `/api/search?q=${encodeURIComponent(q)}&type=${type === "tv" ? "tv" : "anime"}`, undefined, { signal }),
+  openShow: (showId) => request("POST", `/api/tv/${showId}/open`, {}),
+  tmdbStatus: () => request("GET", "/api/settings/tmdb"),
+  tmdbSave: (key) => request("POST", "/api/settings/tmdb", { key }),
+  tmdbDelete: () => request("DELETE", "/api/settings/tmdb"),
   add: (animeId, status, extra = {}) => request("POST", "/api/entries", { animeId, status, ...extra }),
   update: (entryId, patch) => request("PATCH", `/api/entries/${entryId}`, patch),
   remove: (entryId) => request("DELETE", `/api/entries/${entryId}`),

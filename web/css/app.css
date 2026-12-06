@@ -1266,3 +1266,47 @@ main {
 }
 
 .noscript { padding: 40px 16px; text-align: center; color: var(--text); }
+
+/* Animes | Séries (Na fila, Assistidos e busca) */
+.media-switch {
+  display: inline-flex;
+  margin: 0 0 12px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+}
+.media-switch button {
+  min-height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.media-switch button[aria-pressed="true"] { background: var(--panel-2); color: var(--text); }
+.media-switch .count { margin-left: 4px; font-weight: 500; color: var(--text-3); }
+.media-switch button[aria-pressed="true"] .count { color: var(--text-2); }
+
+/* Chave do TMDB no menu */
+.key-wrap { padding: 4px 20px 8px; }
+.key-wrap p { margin: 0 0 10px; font-size: 13.5px; color: var(--text-1); line-height: 1.45; }
+.key-wrap ol { margin: 0 0 12px; padding-left: 20px; font-size: 13.5px; color: var(--text-1); line-height: 1.5; }
+.key-input {
+  width: 100%;
+  height: 42px;
+  margin: 0 0 10px;
+  padding: 0 12px;
+  border: 1px solid var(--panel-2);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+}
+.key-status { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 14px; }
+.key-status.ok { color: var(--green); }
+.key-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }

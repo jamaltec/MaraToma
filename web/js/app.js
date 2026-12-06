@@ -62,6 +62,8 @@ const state = {
   sync: null,
   tab: tabFromHash() || "watching",
   lang: prefs.get("lang", "english"),
+  // Animes ou séries: vale para Na fila, Assistidos e a busca. Assistindo e Diário mostram os dois.
+  media: prefs.get("media", "anime") === "tv" ? "tv" : "anime",
   sort: prefs.get("sort", {}),
   busy: new Set(),
   bannerDismissed: false,
@@ -71,7 +73,12 @@ const state = {
   editor: null, // { kind: "watch" | "gap", ... }
   menuView: "main",
   serverInfo: null,
+  tmdb: null, // { configured, source, hint }
+  tmdbSaving: false,
 };
+
+const MEDIA_TABS = new Set(["planning", "completed"]);
+const mediaOf = (anime) => (U.isTv(anime) ? "tv" : "anime");
 
 // ---------------------------------------------------------------- utilidades da lista
 
@@ -228,6 +235,41 @@ function renderStats(list) {
   el.innerHTML = html;
 }
 
+function mediaSwitchHtml(counts = null) {
+  return Object.entries(U.MEDIA).map(([key, m]) =>
+    `<button type="button" data-action="media" data-media="${key}" aria-pressed="${state.media === key}">${esc(m.label)}${
+      counts ? ` <span class="count">${counts[key] || 0}</span>` : ""}</button>`).join("");
+}
+
+function renderMediaSwitch() {
+  const el = $("#media-switch");
+  const show = MEDIA_TABS.has(state.tab) && state.loaded;
+  el.hidden = !show;
+  if (!show) return;
+  const counts = { anime: 0, tv: 0 };
+  for (const e of state.entries) if (e.status === state.tab) counts[mediaOf(e.anime)] += 1;
+  el.innerHTML = mediaSwitchHtml(counts);
+}
+
+function setMedia(media) {
+  if (!U.MEDIA[media] || media === state.media) return;
+  state.media = media;
+  prefs.set("media", media);
+  if (!$("#search-view").hidden) {
+    renderSearchMedia();
+    if (state.search.query.length >= 2) {
+      state.search.results = null;
+      state.search.loading = true;
+      state.search.error = null;
+      renderResults();
+      runSearch.cancel();
+      runSearch(state.search.query);
+    }
+  } else {
+    renderList();
+  }
+}
+
 function renderSortSelect() {
   const value = currentSort();
   $("#sort-select").innerHTML = SORTS[state.tab]
@@ -266,7 +308,9 @@ function cardHtml(entry) {
     if (total) bits.push(total);
     meta = `<div class="card-meta"><span class="muted">${esc(bits.join(" · "))}</span></div>`;
   }
-  const badge = a.seasonNumber >= 2 ? `<span class="badge" aria-hidden="true">T${a.seasonNumber}</span>` : "";
+  // Séries mostram sempre a temporada (T1 também); animes, a partir da T2.
+  const showBadge = U.isTv(a) ? a.seasonNumber >= 1 : a.seasonNumber >= 2;
+  const badge = showBadge ? `<span class="badge" aria-hidden="true">T${a.seasonNumber}</span>` : "";
   return `<article class="card" data-entry="${entry.id}">
     <button type="button" class="card-open" data-action="open" data-anime="${a.id}" aria-label="Abrir ${esc(name)}">${coverHtml(a, { badge })}</button>
     <h3 class="card-title" title="${esc(name)}">${esc(name)}</h3>
@@ -277,13 +321,23 @@ function cardHtml(entry) {
 const EMPTY = {
   watching: {
     title: "Nada em andamento",
-    text: "Escolha um anime da fila e aperte +1 quando ver o primeiro episódio.",
+    text: "Escolha algo da fila e aperte +1 quando ver o primeiro episódio.",
     button: '<button type="button" class="btn primary" data-action="tab" data-tab="planning">Ver a fila</button>',
   },
   planning: {
     title: "Fila vazia",
     text: "Busque um anime lá em cima para guardar para depois.",
     button: '<button type="button" class="btn primary" data-action="focus-search">Buscar anime</button>',
+  },
+  "planning-tv": {
+    title: "Nenhuma série na fila",
+    text: "Busque uma série lá em cima para guardar para depois.",
+    button: '<button type="button" class="btn primary" data-action="focus-search">Buscar série</button>',
+  },
+  "completed-tv": {
+    title: "Nenhuma série assistida ainda",
+    text: "Quando você terminar uma temporada, ela aparece aqui.",
+    button: '<button type="button" class="btn" data-action="tab" data-tab="watching">Ver Assistindo</button>',
   },
   completed: {
     title: "Nenhum assistido ainda",
@@ -294,6 +348,7 @@ const EMPTY = {
 
 function renderList() {
   renderTabs();
+  renderMediaSwitch();
   const isDiary = state.tab === "diary";
   $(".sort").hidden = isDiary;
   $("#grid").hidden = isDiary;
@@ -315,14 +370,15 @@ function renderList() {
     renderStats([]);
     return;
   }
+  const byMedia = MEDIA_TABS.has(state.tab);
   const list = sortEntries(
-    state.entries.filter((e) => e.status === state.tab),
+    state.entries.filter((e) => e.status === state.tab && (!byMedia || mediaOf(e.anime) === state.media)),
     state.tab,
     currentSort(),
   );
   renderStats(list);
   if (!list.length) {
-    const e = EMPTY[state.tab];
+    const e = (byMedia && state.media === "tv" && EMPTY[`${state.tab}-tv`]) || EMPTY[state.tab];
     grid.innerHTML = `<div class="empty"><h2>${e.title}</h2><p>${e.text}</p>${e.button}</div>`;
     return;
   }
@@ -376,7 +432,7 @@ function renderDiary() {
 
   if (!dy.items.length) {
     box.innerHTML = `<div class="empty"><h2>Seu Diário está vazio</h2>
-      <p>Cada episódio que você marcar aparece aqui, com a data. Aperte +1 num anime que está assistindo.</p>
+      <p>Cada episódio que você marcar aparece aqui, com a data. Aperte +1 num anime ou série que está assistindo.</p>
       <button type="button" class="btn primary" data-action="tab" data-tab="watching">Ver Assistindo</button></div>`;
     return;
   }
@@ -437,7 +493,7 @@ function renderBanner() {
   const pending = state.entries.some((e) => e.anime.pendingSync || !e.anime.fetched);
   let html = "";
   if (sync.running && pending) {
-    html = '<div class="banner"><span class="spinner"></span><span>Buscando capas e dados no AniList…</span></div>';
+    html = '<div class="banner"><span class="spinner"></span><span>Buscando capas e dados…</span></div>';
   } else if (sync.lastError && !state.bannerDismissed) {
     html = `<div class="banner warn"><span>${esc(sync.lastError)} Usando os dados já salvos.</span>
       <button type="button" class="link-btn" data-action="sync">Tentar de novo</button>
@@ -828,8 +884,14 @@ function refreshViews() {
 const searchInput = $("#search-input");
 let searchAbort = null;
 
+function renderSearchMedia() {
+  $("#search-media").innerHTML = mediaSwitchHtml();
+  searchInput.placeholder = state.media === "tv" ? "Buscar série" : "Buscar anime";
+}
+
 function openSearchView() {
   if ($("#search-view").hidden) {
+    renderSearchMedia();
     $("#search-view").hidden = false;
     $("#list-view").hidden = true;
     pushLayer("search", hideSearchView);
@@ -842,6 +904,7 @@ function hideSearchView() {
   searchInput.value = "";
   $("#search-clear").hidden = true;
   state.search = { query: "", results: null, loading: false, error: null, hint: "" };
+  searchInput.placeholder = "Buscar anime ou série";
   $("#search-view").hidden = true;
   $("#list-view").hidden = false;
   renderList();
@@ -851,15 +914,18 @@ const runSearch = U.debounce(async (q) => {
   if (searchAbort) searchAbort.abort();
   searchAbort = new AbortController();
   try {
-    const data = await api.search(q, searchAbort.signal);
-    if (q !== state.search.query) return;
+    const media = state.media;
+    const data = await api.search(q, media, searchAbort.signal);
+    if (q !== state.search.query || media !== state.media) return;
     state.search.results = data.results || [];
     state.search.error = null;
+    state.search.needsKey = false;
   } catch (err) {
     if (err && err.name === "AbortError") return;
     if (q !== state.search.query) return;
     state.search.results = null;
     state.search.error = searchErrorText(err);
+    state.search.needsKey = err instanceof ApiError && err.data?.kind === "no_key";
   }
   state.search.loading = false;
   renderResults();
@@ -867,7 +933,9 @@ const runSearch = U.debounce(async (q) => {
 
 function searchErrorText(err) {
   if (err instanceof ApiError) {
-    if (err.status === 503) return "Sem internet ou o AniList está fora do ar. Tente de novo em instantes.";
+    if (err.status === 503) {
+      return `Sem internet ou o ${U.MEDIA[state.media].source} está fora do ar. Tente de novo em instantes.`;
+    }
     if (err.status === 429) return "Muitas buscas seguidas. Espere um minutinho e tente de novo.";
   }
   return err.message || "Não consegui buscar agora.";
@@ -896,6 +964,17 @@ function onSearchInput() {
 }
 
 function resultActions(item) {
+  if (U.isTv(item)) {
+    // Série: os botões valem para a T1 (as outras temporadas ficam nas abas da série).
+    const entry = item.entry;
+    if (entry) {
+      return `<button type="button" class="chip status-${entry.status}" data-action="open" data-anime="${entry.animeId}">
+        ${U.icon(U.STATUS[entry.status]?.icon || "check", 13)} ${esc(statusLabel(entry.status))}${entry.seasonNumber ? ` · T${entry.seasonNumber}` : ""}</button>`;
+    }
+    return `
+      <button type="button" class="btn small" data-action="add-show" data-status="planning" data-show="${item.showId}">${U.icon("plus", 15)} Fila</button>
+      <button type="button" class="btn small ghost" data-action="add-show" data-status="watching" data-show="${item.showId}">Assistindo</button>`;
+  }
   const entry = entryByAnime(item.id) || item.entry;
   if (entry) {
     return `<button type="button" class="chip status-${entry.status}" data-action="open" data-anime="${item.id}">
@@ -915,16 +994,21 @@ function renderResults() {
     box.innerHTML = `<p class="notice">${esc(s.hint)}</p>`;
     return;
   }
+  const source = U.MEDIA[state.media].source;
   if (s.loading && !s.results) {
-    box.innerHTML = '<p class="notice loading-line" style="justify-content:center"><span class="spinner"></span> Buscando no AniList…</p>';
+    box.innerHTML = `<p class="notice loading-line" style="justify-content:center"><span class="spinner"></span> Buscando no ${source}…</p>`;
     return;
   }
   if (s.error) {
-    box.innerHTML = `<p class="notice">${esc(s.error)}</p>`;
+    box.innerHTML = `<p class="notice">${esc(s.error)}</p>` + (s.needsKey
+      ? '<p style="text-align:center"><button type="button" class="btn primary" data-action="tmdb">Colar a chave do TMDB</button></p>'
+      : "");
     return;
   }
   if (!s.results || !s.results.length) {
-    box.innerHTML = '<p class="notice">Nada encontrado. Tente o nome em inglês ou em japonês (romaji).</p>';
+    box.innerHTML = state.media === "tv"
+      ? '<p class="notice">Nada encontrado. Tente o nome em português ou em inglês.</p>'
+      : '<p class="notice">Nada encontrado. Tente o nome em inglês ou em japonês (romaji).</p>';
     return;
   }
   box.innerHTML = s.results
@@ -932,8 +1016,11 @@ function renderResults() {
       const bits = [item.seasonYear, U.formatLabel(item.format), item.episodes ? U.plural(item.episodes, "ep", "eps") : ""]
         .filter(Boolean);
       const alt = U.secondaryTitle(item, state.lang);
+      const opener = U.isTv(item)
+        ? `data-action="open-show" data-show="${item.showId}"`
+        : `data-action="open" data-anime="${item.id}"`;
       return `<div class="result">
-        <button type="button" class="result-open" data-action="open" data-anime="${item.id}">
+        <button type="button" class="result-open" ${opener}>
           ${coverHtml(item)}
           <span class="result-text">
             <p class="result-title">${esc(title(item))}</p>
@@ -948,8 +1035,45 @@ function renderResults() {
 }
 
 function markSearchResult(animeId, entry) {
-  const item = (state.search.results || []).find((r) => r.id === animeId);
+  const results = state.search.results || [];
+  const item = results.find((r) => r.id === animeId && r.id !== null);
   if (item) item.entry = entry ? { id: entry.id, status: entry.status, progress: entry.progress } : null;
+  // Série: o resultado é a série inteira; mostra a temporada que entrou (ou some, se saiu).
+  const showId = entry?.anime?.showId;
+  for (const r of results) {
+    if (!U.isTv(r)) continue;
+    if (showId && r.showId === showId) {
+      r.entry = { id: entry.id, animeId, status: entry.status, progress: entry.progress, seasonNumber: entry.anime.seasonNumber };
+    } else if (!entry && r.entry && r.entry.animeId === animeId) {
+      r.entry = null;
+    }
+  }
+}
+
+// Série escolhida na busca: o servidor grava as temporadas e diz qual abrir.
+async function resolveShow(showId) {
+  try {
+    return await api.openShow(showId);
+  } catch (err) {
+    toast(err.message, { kind: "error" });
+    return null;
+  }
+}
+
+async function openShow(showId) {
+  const res = await resolveShow(showId);
+  if (res) openDetail(res.openId, res.anime);
+}
+
+async function addShow(showId, status) {
+  const res = await resolveShow(showId);
+  if (!res) return null;
+  const existing = entryByAnime(res.openId);
+  if (existing) {
+    openDetail(res.openId, res.anime);
+    return existing;
+  }
+  return addToList(res.openId, status, { seed: res.anime });
 }
 
 function searchSeed(animeId) {
@@ -1163,7 +1287,8 @@ function extrasHtml(d) {
         </span>
       </button>${action}</div>`;
   }).join("");
-  return `<div class="block"><h3 class="block-title">Filmes, OVAs e especiais</h3><div class="relations">${rows}</div></div>`;
+  const heading = fr.extras.every((m) => U.isTv(m)) ? "Especiais" : "Filmes, OVAs e especiais";
+  return `<div class="block"><h3 class="block-title">${heading}</h3><div class="relations">${rows}</div></div>`;
 }
 
 function episodeRowHtml(item, season) {
@@ -1205,7 +1330,10 @@ function episodeListHtml(d, season) {
   if (!eps) return '<p class="loading-line ep-loading"><span class="spinner"></span> Carregando a lista de episódios…</p>';
   const items = eps.items || [];
   if (!items.length) {
-    return '<p class="lang-note">O AniList ainda não informou os episódios deste anime.</p>';
+    const a = d.data?.anime || d.seed;
+    return U.isTv(a)
+      ? '<p class="lang-note">O TMDB ainda não informou os episódios desta temporada.</p>'
+      : '<p class="lang-note">O AniList ainda não informou os episódios deste anime.</p>';
   }
   const seenCount = items.filter((i) => i.watch).length;
   const aired = items.filter((i) => !i.notAired).length;
@@ -1274,9 +1402,10 @@ function renderDetail() {
 
   if (data && data.warning) html += `<p class="warning-note">${esc(data.warning)}</p>`;
   if (d.error) html += `<p class="warning-note">${esc(d.error)}</p>`;
-  if (anime.nextAiring && anime.nextAiring.airingAt) {
-    const when = U.formatWhen(new Date(anime.nextAiring.airingAt * 1000).toISOString());
-    html += `<p class="warning-note" style="background:rgba(64,188,244,.1);color:var(--blue)">Ep ${esc(anime.nextAiring.episode)} sai ${esc(when)}</p>`;
+  const next = anime.nextAiring;
+  if (next && (next.airingAt || next.airingDate)) {
+    const when = next.airingAt ? U.formatWhen(new Date(next.airingAt * 1000).toISOString()) : U.formatDay(next.airingDate);
+    html += `<p class="warning-note" style="background:rgba(64,188,244,.1);color:var(--blue)">Ep ${esc(next.episode)} sai ${esc(when)}</p>`;
   }
 
   // Status
@@ -1333,9 +1462,9 @@ function renderDetail() {
     const long = data.anime.description.length > 320;
     html += `<p class="synopsis${long && !d.synopsisOpen ? " clamped" : ""}">${esc(data.anime.description)}</p>`;
     if (long) html += `<button type="button" class="link-btn" data-action="toggle-synopsis">${d.synopsisOpen ? "Mostrar menos" : "Ler tudo"}</button>`;
-    html += '<p class="lang-note">Texto do AniList (em inglês).</p>';
+    html += U.isTv(anime) ? '<p class="lang-note">Texto do TMDB.</p>' : '<p class="lang-note">Texto do AniList (em inglês).</p>';
   } else if (d.loading) {
-    html += '<p class="loading-line"><span class="spinner"></span> Carregando do AniList…</p>';
+    html += `<p class="loading-line"><span class="spinner"></span> Carregando do ${U.isTv(anime) ? "TMDB" : "AniList"}…</p>`;
   } else {
     html += '<p class="lang-note">Sem sinopse por enquanto.</p>';
   }
@@ -1378,7 +1507,7 @@ function renderDetail() {
   // Rodapé
   html += '<div class="detail-footer">';
   html += anime.siteUrl
-    ? `<a class="btn ghost small" href="${esc(anime.siteUrl)}" target="_blank" rel="noopener noreferrer">${U.icon("external", 16)} Ver no AniList</a>`
+    ? `<a class="btn ghost small" href="${esc(anime.siteUrl)}" target="_blank" rel="noopener noreferrer">${U.icon("external", 16)} Ver no ${U.isTv(anime) ? "TMDB" : "AniList"}</a>`
     : "<span></span>";
   if (entry) html += `<button type="button" class="btn danger small" data-action="remove">${U.icon("trash", 16)} Remover da lista</button>`;
   html += "</div></div>";
@@ -1582,6 +1711,7 @@ function openMenu(view = "main") {
   }
   renderMenu();
   $("#menu-panel").focus({ preventScroll: true });
+  loadTmdbStatus();
   if (!state.serverInfo) {
     api.serverInfo().then((info) => {
       state.serverInfo = info;
@@ -1606,9 +1736,83 @@ function phoneUrl() {
   return { url: lan[0] || null, others: lan.slice(1, 3) };
 }
 
+function tmdbViewHtml() {
+  const t = state.tmdb;
+  let body;
+  if (!t) {
+    body = '<p class="loading-line"><span class="spinner"></span> Conferindo…</p>';
+  } else if (t.configured) {
+    body = `<p class="key-status ok">${U.icon("check", 18)} Chave do TMDB funcionando${t.hint ? ` (${esc(t.hint)})` : ""}.</p>
+      <p>Já dá para buscar séries: escolha <strong>Séries</strong> na busca.</p>
+      ${t.source === "app" ? '<div class="key-actions"><button type="button" class="btn small danger" data-action="tmdb-delete">Apagar a chave</button></div>'
+        : '<p class="field-hint">A chave vem da configuração do servidor (variável de ambiente).</p>'}`;
+  } else {
+    body = `<p>As séries vêm do <strong>TMDB</strong>, que pede uma chave grátis (uso pessoal):</p>
+      <ol>
+        <li>Crie uma conta em <strong>themoviedb.org</strong>.</li>
+        <li>Abra Configurações → <strong>API</strong> e peça uma chave de uso pessoal.</li>
+        <li>Copie a <strong>Chave da API</strong> (ou o Token de leitura) e cole aqui.</li>
+      </ol>
+      <input class="key-input" id="tmdb-key" type="password" autocomplete="off" spellcheck="false"
+        placeholder="Cole a chave aqui" aria-label="Chave do TMDB">
+      <div class="key-actions"><button type="button" class="btn primary" data-action="tmdb-save"${state.tmdbSaving ? " disabled" : ""}>
+        ${state.tmdbSaving ? "Testando…" : "Salvar chave"}</button></div>
+      <p class="field-hint">A chave fica só no servidor de casa e não vai para o GitHub.</p>`;
+  }
+  return `<div class="grabber" aria-hidden="true"></div>
+    <button type="button" class="icon-btn layer-close" data-close aria-label="Fechar">${U.icon("close", 20)}</button>
+    <h2 class="menu-title">Séries (TMDB)</h2>
+    <div class="key-wrap">${body}
+      <button type="button" class="btn ghost block" data-action="menu-back">${U.icon("back", 16)} Voltar</button>
+      <p class="field-hint">Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.</p>
+    </div>`;
+}
+
+async function loadTmdbStatus() {
+  try {
+    state.tmdb = await api.tmdbStatus();
+  } catch {
+    state.tmdb = { configured: false };
+  }
+  if (!$("#menu").hidden) renderMenu();
+}
+
+async function saveTmdbKey() {
+  const input = $("#tmdb-key");
+  const key = input ? input.value.trim() : "";
+  if (!key) {
+    toast("Cole a chave do TMDB no campo.", { kind: "error" });
+    return;
+  }
+  state.tmdbSaving = true;
+  renderMenu();
+  try {
+    state.tmdb = await api.tmdbSave(key);
+    toast("Chave salva ✓ Já dá para buscar séries.", { kind: "win" });
+  } catch (err) {
+    toast(err.message, { kind: "error" });
+  }
+  state.tmdbSaving = false;
+  renderMenu();
+}
+
+async function deleteTmdbKey() {
+  try {
+    state.tmdb = await api.tmdbDelete();
+    toast("Chave do TMDB apagada.");
+  } catch (err) {
+    toast(err.message, { kind: "error" });
+  }
+  renderMenu();
+}
+
 function renderMenu() {
   const panel = $("#menu-panel");
   const info = state.serverInfo;
+  if (state.menuView === "tmdb") {
+    panel.innerHTML = tmdbViewHtml();
+    return;
+  }
   if (state.menuView === "phone") {
     const { url, others } = phoneUrl();
     let body;
@@ -1654,8 +1858,10 @@ function renderMenu() {
         <span>Títulos</span>
         <span class="toggle" aria-hidden="true"><span class="${state.lang === "english" ? "on" : ""}">Inglês</span><span class="${state.lang === "romaji" ? "on" : ""}">Romaji</span></span>
       </button></li>
+      <li><button type="button" class="menu-item" data-action="tmdb">${U.icon("sparkle")}
+        <span>Séries (TMDB)<span class="menu-sub">${state.tmdb ? (state.tmdb.configured ? "Chave configurada ✓" : "Falta colar a chave grátis") : "Chave para buscar séries"}</span></span></button></li>
       <li><button type="button" class="menu-item" data-action="sync"${syncing ? " disabled" : ""}>${U.icon("refresh")}
-        <span>Atualizar dados do AniList<span class="menu-sub">${syncing ? "Atualizando agora…" : "Capas, episódios novos e sinopses"}</span></span></button></li>
+        <span>Atualizar dados<span class="menu-sub">${syncing ? "Atualizando agora…" : "Capas, episódios novos e sinopses (AniList e TMDB)"}</span></span></button></li>
       <li class="menu-sep" role="separator"></li>
       <li><a class="menu-item" href="/api/export" download>${U.icon("download")}
         <span>Exportar backup<span class="menu-sub">Baixa um arquivo .json com a sua lista</span></span></a></li>
@@ -1663,14 +1869,14 @@ function renderMenu() {
         <span>Importar backup<span class="menu-sub">Junta com a lista atual, sem apagar nada</span></span></button></li>
     </ul>
     ${notFound.length ? `<p class="menu-foot">Não encontrei no AniList: ${notFound.map(esc).join(", ")}.</p>` : ""}
-    <p class="menu-foot">Maratoma${info ? ` v${esc(info.version)}` : ""} · dados de anime do AniList</p>`;
+    <p class="menu-foot">Maratoma${info ? ` v${esc(info.version)}` : ""} · animes do AniList · séries do TMDB</p>`;
 }
 
 async function startSync() {
   try {
     await api.sync();
     state.bannerDismissed = false;
-    toast("Atualizando com o AniList…");
+    toast("Atualizando os dados…");
     setTimeout(loadLibrary, 600);
   } catch (err) {
     toast(err.message, { kind: "error" });
@@ -1737,6 +1943,31 @@ document.addEventListener("click", (event) => {
       break;
     case "open":
       openDetail(animeId);
+      break;
+    case "open-show":
+      openShow(Number(el.dataset.show));
+      break;
+    case "add-show":
+      el.disabled = true;
+      addShow(Number(el.dataset.show), el.dataset.status).finally(() => {
+        el.disabled = false;
+      });
+      break;
+    case "media":
+      setMedia(el.dataset.media);
+      break;
+    case "tmdb":
+      if ($("#menu").hidden) openMenu("tmdb");
+      else {
+        state.menuView = "tmdb";
+        renderMenu();
+      }
+      break;
+    case "tmdb-save":
+      saveTmdbKey();
+      break;
+    case "tmdb-delete":
+      deleteTmdbKey();
       break;
     case "open-relation": {
       const rel = (state.detail?.data?.anime?.relations || []).find((r) => r.id === animeId);
@@ -1962,6 +2193,13 @@ function init() {
   });
   panel.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && event.target.matches(".stepper-input")) event.target.blur();
+  });
+
+  $("#menu-panel").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.target.matches("#tmdb-key")) {
+      event.preventDefault();
+      saveTmdbKey();
+    }
   });
 
   const editorPanel = $("#editor-panel");
