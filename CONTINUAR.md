@@ -46,7 +46,7 @@ Repositório: https://github.com/jamaltec/MaraToma (tags `v0.1` e `v0.2`).
 | `web/js/util.js` | rótulos em português, datas (`formatDay`, `monthLabel`, `todayStr`), `episodeCode` ("T2 E10"), ícones |
 | `web/js/api.js`, `web/js/qr.js` | cliente da API e QR Code próprio |
 | `web/index.html`, `web/css/app.css` | casca da página (sem script inline) e tema escuro, celular primeiro |
-| `tests/` | **86 testes** (`test_tv.py` + fixture `tmdb_mock.json`, séries inventadas); `unittest` (`test_store`, `test_api`, `test_episodes`) + fixtures `anilist_mock.json` e `episodes_mock.json` (títulos inventados). **Todos passando** |
+| `tests/` | **96 testes** (`test_import_serializd.py`, `test_tv.py` + fixture `tmdb_mock.json`, séries inventadas); `unittest` (`test_store`, `test_api`, `test_episodes`) + fixtures `anilist_mock.json` e `episodes_mock.json` (títulos inventados). **Todos passando** |
 | `.claude/launch.json` | servidores de teste para o painel do navegador (não vai para o Git) |
 
 Rodar os testes: `python -m unittest discover -s tests -v`
@@ -131,7 +131,7 @@ O nome novo do projeto é **Maratoma** (o repositório está escrito `MaraToma`)
 - Num clone novo, rode antes do primeiro commit: `git config user.email 356718030+jamaltec@users.noreply.github.com`.
 
 ## Falta fazer
-1. **Importar o Diário do Serializd** (esperando os arquivos do usuário). O Serializd é **só a origem dos registros antigos**: nada do visual ou do modelo dele entra no app. O usuário vai mandar os arquivos; aí é ler o formato e gravar cada registro como `watches` com data (e nota), na temporada certa. A tabela `imports (source, ext_id)` já existe para importar de novo sem duplicar. O usuário NÃO quer buscar pelo site/API do Serializd.
+1. **Importar o Diário do Serializd** (pronto na v0.3.1; falta rodar no servidor com `--aplicar` depois do deploy). O Serializd não exporta: o usuário salvou as 5 páginas do Diário com Ctrl+S (ficam em `Downloads/logs serialz`). `tools/importar_serializd.py PASTA --mapa data/serializd_mapa.json --servidor URL` monta o plano (sem gravar) e `--aplicar` manda para `POST /api/import/serializd`, que faz cópia do banco em `data/backups`, grava cada episódio com data e nota, e usa `imports (source, ext_id)` para nunca duplicar. Animes vão para o AniList pelo mapa (o Serializd numera como o TMDB: Demon Slayer T4 = Swordsmith Village; Hell's Paradise eps 14+ = 2ª temporada). Decisões do usuário: animes como anime; temporada incompleta parada há mais de 60 dias vai para Pausado. Nada do visual do Serializd entra no app.
 2. **Acesso fora de casa** (domínio e HTTPS): um passo por vez, e só quando o usuário pedir. A ficha do servidor tem os planos (Oracle Cloud, Tailscale).
 3. **Backup do banco** do servidor. Hoje existem só as cópias automáticas feitas antes de cada migração.
 4. Ideias (o usuário ainda não pediu): reassistir, comentário por episódio, aviso de episódio novo (`nextAiring` já vem do AniList), vários perfis (a tabela `profiles` já existe).

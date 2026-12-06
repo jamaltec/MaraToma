@@ -451,6 +451,37 @@ def api_import(handler, match, query, body):
     return {"imported": counts}
 
 
+@route("POST", r"/api/import/(serializd)")
+def api_import_watches(handler, match, query, body):
+    """Registros de outro app (lista já resolvida pelo tools/importar_serializd.py)."""
+    source = match.group(1)
+    items = body.get("items")
+    if not isinstance(items, list) or not items:
+        raise ApiError("Nada para importar.")
+    if len(items) > 20000:
+        raise ApiError("Registros demais de uma vez.")
+    pause_days = body.get("pauseAfterDays", 60)
+    if not isinstance(pause_days, int) or not 0 <= pause_days <= 3650:
+        raise ApiError("pauseAfterDays inválido.")
+    ids = set()
+    for item in items:
+        if isinstance(item, dict):
+            try:
+                ids.add(int(item.get("animeId")))
+            except (TypeError, ValueError):
+                pass
+    for anime_id in sorted(ids):
+        # Animes do AniList entram no banco aqui. Temporada de série já vem gravada (o script abre a
+        # série antes); se faltar, o item volta como problema em vez de travar a importação toda.
+        if not tmdb.is_tv_id(anime_id):
+            _ensure_known(anime_id)
+    backup = store.backup_now(f"antes-{source}")
+    with store.db() as conn:
+        result = store.import_watches(conn, source, items, pause_after_days=pause_days)
+    LIB.sync.trigger()
+    return {"result": result, "backup": os.path.basename(backup) if backup else None}
+
+
 @route("GET", r"/api/server-info")
 def api_server_info(handler, match, query, body):
     port = STATE["port"]

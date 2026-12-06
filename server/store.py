@@ -267,6 +267,29 @@ def _backup_before_migration() -> Optional[str]:
     return str(target)
 
 
+def backup_now(label: str) -> Optional[str]:
+    """Cópia do banco em data/backups antes de uma mudança grande (ex.: importar o Diário)."""
+    path = config.db_path()
+    if not path.exists():
+        return None
+    folder = config.DATA_DIR / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    base = f"maratoma-{label}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    target = folder / f"{base}.db"
+    n = 2
+    while target.exists():  # duas cópias no mesmo segundo: nunca sobrescreve a primeira
+        target = folder / f"{base}-{n}.db"
+        n += 1
+    src = sqlite3.connect(str(path))
+    dst = sqlite3.connect(str(target))
+    try:
+        src.backup(dst)  # seguro mesmo com o app usando o banco
+    finally:
+        dst.close()
+        src.close()
+    return str(target)
+
+
 def init_db(seed: bool = True) -> Dict[str, Any]:
     """Cria/atualiza o banco. Na primeira vez, coloca os dados iniciais."""
     config.covers_dir().mkdir(parents=True, exist_ok=True)
@@ -1192,6 +1215,140 @@ def list_diary(conn: sqlite3.Connection, profile_id: int = config.DEFAULT_PROFIL
             },
         })
     return items, len(rows) > limit
+
+
+# --------------------------------------------------------------------------
+# Importar registros de outro app (ex.: Diário do Serializd)
+# --------------------------------------------------------------------------
+
+def _import_stamp(day: str) -> str:
+    """Data de um registro antigo no formato das datas do banco (meio-dia em Brasília)."""
+    return f"{day}T15:00:00Z"
+
+
+def import_watches(conn: sqlite3.Connection, source: str, items: List[Dict[str, Any]], *,
+                   pause_after_days: int = 60, today: Optional[str] = None,
+                   profile_id: int = config.DEFAULT_PROFILE_ID) -> Dict[str, Any]:
+    """Grava episódios vistos vindos de outro app, com a data e a nota de cada um.
+
+    Cada item: {"extId", "animeId", "episode", "watchedOn" (AAAA-MM-DD), "rating" (estrelas ou None)}.
+    - Um registro já importado (mesmo source + extId) é pulado: dá para importar de novo sem duplicar.
+    - Episódio já marcado: se a data for outra, entra só no Diário (reassistido); se for a mesma, é repetido.
+    - Temporada com todos os episódios vistos vai para Assistidos, com a data do último episódio.
+    - Incompleta: Assistindo, ou Pausado se o último episódio foi há mais de `pause_after_days` dias.
+    - Anime que já estava na sua lista: o status só muda se ele estava na fila (ou completou agora).
+    """
+    if not source or not isinstance(items, list):
+        raise StoreError("Importação inválida.")
+    today_d = date.fromisoformat(today or today_local())
+    result: Dict[str, Any] = {"watches": 0, "rewatches": 0, "repeated": 0, "alreadyImported": 0,
+                              "created": [], "updated": [], "problems": []}
+    parsed = []
+    for raw in items:
+        try:
+            ext_id = str(raw["extId"]).strip()
+            anime_id = int(raw["animeId"])
+            episode = int(raw["episode"])
+            day = parse_watched_on(raw.get("watchedOn"))
+            rating = parse_rating(raw.get("rating"))
+        except (KeyError, TypeError, ValueError, StoreError) as exc:
+            result["problems"].append({"item": raw, "reason": getattr(exc, "message", None) or "item inválido"})
+            continue
+        if not ext_id or not day or episode < 1:
+            result["problems"].append({"item": raw, "reason": "faltam dados (id, data ou episódio)"})
+            continue
+        parsed.append((day, ext_id, anime_id, episode, rating))
+
+    def order(p):
+        return (p[0], int(p[1]) if p[1].isdigit() else 0, p[1])
+
+    by_anime: Dict[int, List[Tuple]] = {}
+    for p in sorted(parsed, key=order):
+        by_anime.setdefault(p[2], []).append(p)
+
+    stamp = now_iso()
+    for anime_id, rows in by_anime.items():
+        anime = get_anime_row(conn, anime_id)
+        if not anime:
+            for p in rows:
+                result["problems"].append({"item": {"extId": p[1], "animeId": anime_id, "episode": p[3]},
+                                           "reason": "temporada não encontrada no banco"})
+            continue
+        total = anime["episodes"]
+        active = {r["episode"]: r["watched_on"] for r in _active_watches(conn, anime_id, profile_id)}
+        seen_history = {(r["episode"], r["watched_on"]) for r in conn.execute(
+            "SELECT episode, watched_on FROM watches WHERE profile_id = ? AND anime_id = ? AND active = 0",
+            (profile_id, anime_id))}
+        new_days: List[str] = []
+        for day, ext_id, _, episode, rating in rows:
+            done = conn.execute("SELECT 1 FROM imports WHERE source = ? AND ext_id = ?", (source, ext_id)).fetchone()
+            if done:
+                result["alreadyImported"] += 1
+                continue
+            if total and episode > total:
+                result["problems"].append({"item": {"extId": ext_id, "animeId": anime_id, "episode": episode},
+                                           "reason": f"essa temporada tem só {total} episódios"})
+                continue
+            if episode not in active:
+                conn.execute(
+                    "INSERT INTO watches (profile_id, anime_id, episode, watched_on, rating, active, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, 1, ?)", (profile_id, anime_id, episode, day, rating, stamp))
+                active[episode] = day
+                result["watches"] += 1
+                new_days.append(day)
+            elif active[episode] == day or (episode, day) in seen_history:
+                result["repeated"] += 1  # o mesmo episódio registrado duas vezes no mesmo dia
+            else:
+                conn.execute(
+                    "INSERT INTO watches (profile_id, anime_id, episode, watched_on, rating, active, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, 0, ?)", (profile_id, anime_id, episode, day, rating, stamp))
+                seen_history.add((episode, day))
+                result["rewatches"] += 1
+                new_days.append(day)
+            conn.execute("INSERT INTO imports (source, ext_id, created_at) VALUES (?, ?, ?)", (source, ext_id, stamp))
+        if not new_days:
+            continue
+
+        count = _count_active(conn, anime_id, profile_id)
+        days = [d for d in active.values() if d]
+        first, last = (min(days), max(days)) if days else (None, None)
+        complete = bool(total) and count >= total
+        if complete:
+            status = "completed"
+        elif last and (today_d - date.fromisoformat(last)).days > pause_after_days:
+            status = "paused"
+        else:
+            status = "watching"
+        label = anime["title_english"] or anime["title_romaji"]
+        entry = get_entry_by_anime(conn, anime_id, profile_id)
+        if entry is None:
+            conn.execute(
+                """INSERT INTO entries (profile_id, anime_id, status, progress, rating, created_at, updated_at,
+                                        started_at, completed_at)
+                   VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)""",
+                (profile_id, anime_id, status, count, stamp, stamp,
+                 _import_stamp(first) if first else None,
+                 _import_stamp(last) if complete and last else None))
+            log_event(conn, anime_id, "added", {"status": status, "source": source}, profile_id=profile_id)
+            result["created"].append({"animeId": anime_id, "title": label, "status": status, "progress": count})
+        else:
+            new_status = entry["status"]
+            if complete and new_status != "completed":
+                new_status = "completed"
+            elif not complete and new_status == "planning":
+                new_status = status
+            completed_at = entry["completed_at"]
+            if new_status == "completed" and not completed_at:
+                completed_at = _import_stamp(last)
+            started_at = entry["started_at"] or (_import_stamp(first) if first else None)
+            conn.execute(
+                "UPDATE entries SET status = ?, progress = ?, started_at = ?, completed_at = ?, updated_at = ? "
+                "WHERE id = ?", (new_status, count, started_at, completed_at, stamp, entry["id"]))
+            if new_status != entry["status"]:
+                log_event(conn, anime_id, "status", {"from": entry["status"], "to": new_status, "source": source},
+                          profile_id=profile_id)
+            result["updated"].append({"animeId": anime_id, "title": label, "status": new_status, "progress": count})
+    return result
 
 
 # --------------------------------------------------------------------------
