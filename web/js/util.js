@@ -1,4 +1,4 @@
-// Utilidades de texto, formatação e ícones do Maratona.
+// Utilidades de texto, formatação e ícones do Maratoma.
 
 export const STATUS = {
   watching: { label: "Assistindo", short: "Assistindo", color: "var(--orange)", icon: "play" },

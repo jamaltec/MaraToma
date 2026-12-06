@@ -1,6 +1,6 @@
 """Títulos e datas de cada episódio.
 
-O AniList só informa quantos episódios existem. Para o nome de cada um, o Maratona
+O AniList só informa quantos episódios existem. Para o nome de cada um, o Maratoma
 pergunta (nesta ordem) a:
   1. Kitsu  (https://kitsu.io)   aceita o ID do AniList direto
   2. Jikan  (https://jikan.moe)  API pública do MyAnimeList, usa o ID do MAL

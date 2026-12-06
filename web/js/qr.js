@@ -1,4 +1,4 @@
-// Gerador de QR Code feito para o Maratona (sem bibliotecas externas).
+// Gerador de QR Code feito para o Maratoma (sem bibliotecas externas).
 // Modo byte (UTF-8), correção de erro nível M, versões 1 a 10 (até ~210 caracteres).
 // Usado no menu "Abrir no celular" para abrir o site apontando a câmera.
 

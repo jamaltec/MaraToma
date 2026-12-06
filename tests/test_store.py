@@ -99,7 +99,7 @@ class ParseRatingTest(unittest.TestCase):
 
 class StoreDbTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="maratona-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="maratoma-test-"))
         self._old_dir = config.DATA_DIR
         config.DATA_DIR = self.tmp / "data"
         store.init_db(seed=True)

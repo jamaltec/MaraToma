@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Maratona — servidor local do seu diário de animes.
+"""Maratoma — servidor local do seu diário de animes.
 
 Como rodar:
-    Windows:  dois cliques em "Iniciar Maratona.bat"
+    Windows:  dois cliques em "Iniciar Maratoma.bat"
     Terminal: python server/app.py            (opções: --help)
 
 Só usa a biblioteca padrão do Python 3.8+ (nada para instalar).
@@ -12,7 +12,7 @@ from __future__ import annotations
 import sys
 
 if sys.version_info < (3, 8):
-    print("O Maratona precisa do Python 3.8 ou mais novo. Instale em https://www.python.org/downloads/")
+    print("O Maratoma precisa do Python 3.8 ou mais novo. Instale em https://www.python.org/downloads/")
     sys.exit(1)
 
 import argparse
@@ -371,7 +371,7 @@ def api_export(handler, match, query, body):
     return RawResponse(
         payload,
         "application/json; charset=utf-8",
-        {"Content-Disposition": f'attachment; filename="maratona-backup-{stamp}.json"'},
+        {"Content-Disposition": f'attachment; filename="maratoma-backup-{stamp}.json"'},
     )
 
 
@@ -599,7 +599,7 @@ class Server(ThreadingHTTPServer):
 # Inicialização
 # --------------------------------------------------------------------------
 
-def is_maratona_running(port: int) -> bool:
+def is_maratoma_running(port: int) -> bool:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.5) as resp:
             return json.loads(resp.read().decode("utf-8")).get("app") == config.APP_NAME
@@ -616,7 +616,7 @@ def configure_console() -> None:
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Maratona — servidor local do seu diário de animes.")
+    parser = argparse.ArgumentParser(description="Maratoma — servidor local do seu diário de animes.")
     parser.add_argument("--port", type=int, default=config.DEFAULT_PORT, help="porta (padrão: 8765)")
     parser.add_argument("--host", default=config.DEFAULT_HOST,
                         help="endereço (padrão: 0.0.0.0 = rede local; use 127.0.0.1 para só este PC)")
@@ -633,7 +633,7 @@ def build_server(args: argparse.Namespace) -> Tuple[Optional[Server], int, bool]
         try:
             return Server((args.host, port), Handler), port, False
         except OSError:
-            if port == args.port and is_maratona_running(port):
+            if port == args.port and is_maratoma_running(port):
                 return None, port, True
     return None, args.port, False
 
@@ -667,7 +667,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         config.DATA_DIR = Path(args.data_dir).expanduser().resolve()
     if "onedrive" in str(config.DATA_DIR).lower():
         print("  Aviso: a pasta de dados está dentro do OneDrive. Se der erro de 'banco travado',")
-        print("  mova a pasta do Maratona para fora do OneDrive (ex.: C:\\Maratona).")
+        print("  mova a pasta do Maratoma para fora do OneDrive (ex.: C:\\Maratoma).")
 
     info = store.init_db(seed=not args.no_seed)
     if info.get("backup"):
@@ -699,7 +699,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         httpd.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
-        print("\nDesligando o Maratona. Até a próxima maratona!")
+        print("\nDesligando o Maratoma. Até a próxima maratona!")
     finally:
         httpd.server_close()
     return 0

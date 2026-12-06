@@ -1,5 +1,5 @@
 #!/bin/sh
-# Maratona: liga o servidor no macOS ou Linux.
+# Maratoma: liga o servidor no macOS ou Linux.
 # Uso: sh iniciar.sh   (opções extras vão para o servidor, ex.: sh iniciar.sh --port 9000)
 cd "$(dirname "$0")" || exit 1
 
@@ -14,5 +14,5 @@ for cmd in python3 python; do
   fi
 done
 
-echo "O Maratona precisa do Python 3.8 ou mais novo. Instale em https://www.python.org/downloads/"
+echo "O Maratoma precisa do Python 3.8 ou mais novo. Instale em https://www.python.org/downloads/"
 exit 1

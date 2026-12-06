@@ -1,4 +1,4 @@
-# Maratona
+# Maratoma
 
 Seu diário de animes. Roda no seu PC e abre no celular pela rede de casa.
 
@@ -8,11 +8,11 @@ Seu diário de animes. Roda no seu PC e abre no celular pela rede de casa.
 
 1. Instale o **Python 3.8 ou mais novo** em https://www.python.org/downloads/windows/
    - Na primeira tela da instalação, marque **"Add python.exe to PATH"**.
-2. Dê dois cliques em **`Iniciar Maratona.bat`**.
-3. Uma janela preta abre e o navegador abre sozinho no Maratona.
+2. Dê dois cliques em **`Iniciar Maratoma.bat`**.
+3. Uma janela preta abre e o navegador abre sozinho no Maratoma.
 4. **Deixe a janela preta aberta** enquanto usa. Para desligar, feche essa janela.
 
-Na primeira vez, o Maratona busca capas e sinopses no AniList. Isso leva uns segundos e precisa de internet.
+Na primeira vez, o Maratoma busca capas e sinopses no AniList. Isso leva uns segundos e precisa de internet.
 
 > macOS ou Linux: rode `sh iniciar.sh` no terminal.
 
@@ -32,7 +32,7 @@ Já fechou a pergunta sem querer? Veja "O celular não abre" lá embaixo.
 ## 3. Abrir no celular
 
 1. Deixe o celular no **mesmo Wi-Fi** do PC.
-2. No Maratona do PC, toque em **⋯** (canto de cima) e depois em **Abrir no celular**.
+2. No Maratoma do PC, toque em **⋯** (canto de cima) e depois em **Abrir no celular**.
 3. Aponte a câmera do celular para o QR Code.
 4. Dica: no navegador do celular, use **"Adicionar à tela inicial"**. Ele vira um ícone, como um app.
 
@@ -56,21 +56,21 @@ O endereço também aparece na janela preta, na linha "No celular".
 
 ## 5. Onde ficam os seus dados
 
-Tudo fica na pasta **`data`**, ao lado do `Iniciar Maratona.bat`:
+Tudo fica na pasta **`data`**, ao lado do `Iniciar Maratoma.bat`:
 
-- `data/maratona.db`: a sua lista e o Diário (o arquivo mais importante)
+- `data/maratoma.db`: a sua lista e o Diário (o arquivo mais importante)
 - `data/covers/`: capas guardadas (para abrir rápido e sem internet)
-- `data/backups/`: cópia automática do banco feita antes de cada atualização do Maratona
+- `data/backups/`: cópia automática do banco feita antes de cada atualização do Maratoma
 
 **Backup:** ⋯ → **Exportar backup** baixa um arquivo `.json`. Para recuperar: ⋯ → **Importar backup**. Importar não apaga nada: junta com a lista atual.
 
-Vai trocar de PC? Copie a pasta inteira do Maratona, junto com a `data`.
+Vai trocar de PC? Copie a pasta inteira do Maratoma, junto com a `data`.
 
 ---
 
 ## 6. Problemas comuns
 
-**"O Maratona precisa do Python"**
+**"O Maratoma precisa do Python"**
 Instale o Python (passo 1) e marque "Add python.exe to PATH". Depois rode o `.bat` de novo.
 
 **"Não achei a pasta server"**
@@ -86,10 +86,10 @@ Você abriu o arquivo de dentro do `.zip`. Clique com o botão direito no `.zip`
 Precisa de internet só para buscar dados novos. A lista funciona sem internet com o que já foi salvo. Quando a internet voltar: ⋯ → **Atualizar dados do AniList**.
 
 **"Banco travado" e a pasta está no OneDrive**
-Mova a pasta do Maratona para fora do OneDrive, por exemplo para `C:\Maratona`.
+Mova a pasta do Maratoma para fora do OneDrive, por exemplo para `C:\Maratoma`.
 
 **A porta 8765 está ocupada**
-O Maratona tenta sozinho as próximas portas (8766, 8767…). O endereço certo aparece na janela preta.
+O Maratoma tenta sozinho as próximas portas (8766, 8767…). O endereço certo aparece na janela preta.
 
 ---
 

@@ -29,7 +29,7 @@ EPISODES = ROOT / "tests" / "fixtures" / "episodes_mock.json"
 class ApiTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = Path(tempfile.mkdtemp(prefix="maratona-api-"))
+        cls.tmp = Path(tempfile.mkdtemp(prefix="maratoma-api-"))
         cls._old_dir = config.DATA_DIR
         config.DATA_DIR = cls.tmp / "data"
         # Sem rede nos testes: nada de baixar capas.
@@ -82,7 +82,7 @@ class ApiTest(unittest.TestCase):
     def test_health(self):
         status, data = self.call("GET", "/api/health")
         self.assertEqual(status, 200)
-        self.assertEqual((data["app"], data["anilist"]), ("Maratona", "mock"))
+        self.assertEqual((data["app"], data["anilist"]), ("Maratoma", "mock"))
 
     def test_seeds_resolved(self):
         status, data = self.call("GET", "/api/library")

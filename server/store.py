@@ -1,4 +1,4 @@
-"""Banco de dados (SQLite) e regras da lista do Maratona.
+"""Banco de dados (SQLite) e regras da lista do Maratoma.
 
 - anime:    cópia local dos dados do AniList (título, capa, episódios, temporada...)
 - entries:  a sua lista (status, progresso, nota), uma linha por anime
@@ -212,6 +212,21 @@ def db():
         conn.close()
 
 
+def _adopt_legacy_db() -> bool:
+    """O app se chamava Maratona: se só existe o maratona.db, ele passa a ser o maratoma.db."""
+    new = config.db_path()
+    old = config.DATA_DIR / config.LEGACY_DB_NAME
+    if new.exists() or not old.exists():
+        return False
+    # Arquivos auxiliares do SQLite (diário de transação) vão junto, se existirem.
+    for suffix in ("-journal", "-wal", "-shm"):
+        side = old.with_name(old.name + suffix)
+        if side.exists():
+            side.replace(new.with_name(new.name + suffix))
+    old.replace(new)
+    return True
+
+
 def _backup_before_migration() -> Optional[str]:
     """Antes de atualizar um banco antigo, guarda uma cópia em data/backups."""
     path = config.db_path()
@@ -229,7 +244,7 @@ def _backup_before_migration() -> Optional[str]:
         return None
     folder = config.DATA_DIR / "backups"
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"maratona-v{version}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db"
+    target = folder / f"maratoma-v{version}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db"
     shutil.copy2(str(path), str(target))
     return str(target)
 
@@ -237,6 +252,7 @@ def _backup_before_migration() -> Optional[str]:
 def init_db(seed: bool = True) -> Dict[str, Any]:
     """Cria/atualiza o banco. Na primeira vez, coloca os dados iniciais."""
     config.covers_dir().mkdir(parents=True, exist_ok=True)
+    _adopt_legacy_db()
     backup = _backup_before_migration()
     seeded_now = False
     with db() as conn:

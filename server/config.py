@@ -1,10 +1,10 @@
-"""Configurações centrais do Maratona.
+"""Configurações centrais do Maratoma.
 
 Tudo que pode mudar de uma instalação para outra fica aqui, num lugar só.
 """
 from pathlib import Path
 
-APP_NAME = "Maratona"
+APP_NAME = "Maratoma"
 APP_VERSION = "0.2.0"
 USER_AGENT = f"{APP_NAME}/{APP_VERSION} (rastreador pessoal de animes)"
 
@@ -33,7 +33,11 @@ MAX_REQUEST_BYTES = 20 * 1024 * 1024  # limite de upload (importar backup)
 
 
 def db_path() -> Path:
-    return DATA_DIR / "maratona.db"
+    return DATA_DIR / "maratoma.db"
+
+
+# Nome do banco antes do app se chamar Maratoma. Ao ligar, ele é renomeado (ver store.init_db).
+LEGACY_DB_NAME = "maratona.db"
 
 
 def covers_dir() -> Path:

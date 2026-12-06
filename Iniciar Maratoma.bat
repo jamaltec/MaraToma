@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Maratona
+title Maratoma
 
 if not exist "server\app.py" goto nozip
 
@@ -22,7 +22,7 @@ if defined PY goto run
 goto nopython
 
 :run
-echo Ligando o Maratona...
+echo Ligando o Maratoma...
 echo.
 %PY% server\app.py %*
 if errorlevel 1 goto failed
@@ -30,7 +30,7 @@ goto end
 
 :failed
 echo.
-echo O Maratona parou com um erro. Leia a mensagem acima.
+echo O Maratoma parou com um erro. Leia a mensagem acima.
 echo Dica: veja a parte "Problemas comuns" no arquivo LEIA-ME.md.
 pause
 goto end
@@ -40,14 +40,14 @@ echo.
 echo Nao achei a pasta "server" ao lado deste arquivo.
 echo Se voce abriu direto de dentro do arquivo .zip, extraia tudo primeiro:
 echo   clique com o botao direito no .zip e escolha "Extrair tudo".
-echo Depois rode o "Iniciar Maratona.bat" da pasta extraida.
+echo Depois rode o "Iniciar Maratoma.bat" da pasta extraida.
 echo.
 pause
 goto end
 
 :nopython
 echo.
-echo O Maratona precisa do Python 3.8 ou mais novo, e ele nao foi encontrado.
+echo O Maratoma precisa do Python 3.8 ou mais novo, e ele nao foi encontrado.
 echo.
 echo Vou abrir a pagina de download do Python.
 echo Na instalacao, marque a caixa "Add python.exe to PATH".

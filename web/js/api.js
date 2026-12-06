@@ -1,4 +1,4 @@
-// Cliente da API local do Maratona (mesmo endereço do site).
+// Cliente da API local do Maratoma (mesmo endereço do site).
 
 export class ApiError extends Error {
   constructor(message, status = 0, data = null) {
@@ -19,7 +19,7 @@ async function request(method, url, body, { signal } = {}) {
     response = await fetch(url, options);
   } catch (err) {
     if (err && err.name === "AbortError") throw err;
-    throw new ApiError("Não consegui falar com o servidor. A janela do Maratona está aberta no PC?", 0);
+    throw new ApiError("Não consegui falar com o servidor. A janela do Maratoma está aberta no PC?", 0);
   }
   let data = null;
   try {

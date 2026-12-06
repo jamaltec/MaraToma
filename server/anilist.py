@@ -149,7 +149,7 @@ RELATION_ORDER = {
 
 
 # --------------------------------------------------------------------------
-# Normalização: transforma a resposta do AniList no formato do Maratona
+# Normalização: transforma a resposta do AniList no formato do Maratoma
 # --------------------------------------------------------------------------
 
 def clean_description(text: Optional[str]) -> str:

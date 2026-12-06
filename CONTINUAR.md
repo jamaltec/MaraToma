@@ -1,4 +1,4 @@
-# Maratona: passagem de bastão
+# Maratoma: passagem de bastão
 
 Cole este arquivo no Claude Code / Codex: "Leia CONTINUAR.md e continue o projeto."
 
@@ -99,7 +99,7 @@ python server/app.py --mock tests/fixtures/anilist_mock.json --data-dir data-tes
 ```
 
 ## Onde roda (desde 05/12/2026): servidor de casa
-O nome novo do projeto é **MaraToma**. O repositório já se chama assim, mas dentro do app ainda aparece "Maratona".
+O nome novo do projeto é **Maratoma** (o repositório está escrito `MaraToma`). Desde 06/12/2026 o app inteiro usa esse nome: o banco virou `maratoma.db` e o `maratona.db` antigo é renomeado sozinho ao ligar (`store._adopt_legacy_db`); as preferências do navegador com a chave antiga `maratona:` continuam valendo.
 - Roda no **JamalServer** (Ubuntu 24.04, `192.168.0.45`), em Docker, gerenciado pelo **Komodo** (`:9120`). O PC Windows deixou de ser o servidor.
 - Endereço: `http://192.168.0.45:8765`.
 - A stack fica no repositório público `jamaltec/docker-infra`, em `stacks/compose/maratoma/compose.yaml`. A ficha do servidor é `docs/SERVIDOR.md`, também nesse repositório.
@@ -116,7 +116,12 @@ O nome novo do projeto é **MaraToma**. O repositório já se chama assim, mas d
 - Num clone novo, rode antes do primeiro commit: `git config user.email 356718030+jamaltec@users.noreply.github.com`.
 
 ## Falta fazer
-1. **Trocar o nome no app** de "Maratona" para "MaraToma" (só se o usuário pedir).
+1. **Séries + importar do Serializd** (pedido em 06/12/2026, ainda não começado). Decisões do usuário:
+   - As abas **Assistindo** e **Diário** mostram séries e animes juntos. **Na fila** e **Assistidos** ganham um seletor "Animes | Séries" no topo.
+   - O resto segue o modelo dos animes: um card por temporada, abas T1, T2…, episódio por episódio, +1 e estrelas.
+   - O usuário usava o app **Serializd** (dados do TMDB) e quer levar o Diário dele para o banco do servidor.
+   - Já testado: a API não oficial `https://serializd.onrender.com/api/` responde sem login (cabeçalho `X-Requested-With: serializd_vercel`). Rotas: `user/{usuario}/diary` (com `totalPages`), `show/{tmdbId}`, `show/{tmdbId}/season/{n}` (episódios com título). `www.serializd.com/api` fica atrás do Cloudflare.
+   - Proposta (ainda não aprovada): **TVmaze** como fonte das séries (oficial, sem chave), Serializd só na importação, que vira um botão no menu e roda no próprio servidor.
 2. **Acesso fora de casa** (domínio e HTTPS): um passo por vez, e só quando o usuário pedir. A ficha do servidor tem os planos (Oracle Cloud, Tailscale).
 3. **Backup do banco** do servidor. Hoje existem só as cópias automáticas feitas antes de cada migração.
 4. Ideias (o usuário ainda não pediu): reassistir, comentário por episódio, aviso de episódio novo (`nextAiring` já vem do AniList), vários perfis (a tabela `profiles` já existe).

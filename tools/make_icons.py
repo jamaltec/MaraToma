@@ -1,4 +1,4 @@
-"""Gera os ícones do Maratona (PNG) só com a biblioteca padrão.
+"""Gera os ícones do Maratoma (PNG) só com a biblioteca padrão.
 
 Uso:  python tools/make_icons.py
 Cria web/icons/icon-192.png, icon-512.png, apple-touch-icon.png (180) e icon.svg.

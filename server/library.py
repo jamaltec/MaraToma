@@ -120,7 +120,7 @@ class SyncManager:
                 self._again = True
                 return False
             self._state["running"] = True
-        thread = threading.Thread(target=self._run, args=(force,), name="maratona-sync", daemon=True)
+        thread = threading.Thread(target=self._run, args=(force,), name="maratoma-sync", daemon=True)
         self._thread = thread
         thread.start()
         return True
@@ -503,7 +503,7 @@ class Library:
         with self._franchise_lock:
             if self._franchise_thread and self._franchise_thread.is_alive():
                 return
-            thread = threading.Thread(target=self._resolve_franchises, name="maratona-temporadas", daemon=True)
+            thread = threading.Thread(target=self._resolve_franchises, name="maratoma-temporadas", daemon=True)
             self._franchise_thread = thread
             thread.start()
 

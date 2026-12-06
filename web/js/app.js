@@ -1,4 +1,4 @@
-// Maratona: tela principal (lista, detalhe, busca, menu).
+// Maratoma: tela principal (lista, detalhe, busca, menu).
 import { api, ApiError } from "./api.js";
 import { qrSvg } from "./qr.js";
 import * as U from "./util.js";
@@ -11,7 +11,9 @@ const esc = U.escapeHtml;
 const prefs = {
   get(key, fallback) {
     try {
-      const raw = localStorage.getItem(`maratona:${key}`);
+      // "maratona:" = nome antigo do app; vale até a preferência ser salva de novo.
+      let raw = localStorage.getItem(`maratoma:${key}`);
+      if (raw === null) raw = localStorage.getItem(`maratona:${key}`);
       return raw === null ? fallback : JSON.parse(raw);
     } catch {
       return fallback;
@@ -19,7 +21,7 @@ const prefs = {
   },
   set(key, value) {
     try {
-      localStorage.setItem(`maratona:${key}`, JSON.stringify(value));
+      localStorage.setItem(`maratoma:${key}`, JSON.stringify(value));
     } catch {
       /* navegador sem armazenamento: tudo bem */
     }
@@ -120,7 +122,7 @@ const layers = [];
 
 function pushLayer(name, close) {
   layers.push({ name, close });
-  history.pushState({ maratonaLayer: layers.length }, "");
+  history.pushState({ maratomaLayer: layers.length }, "");
 }
 
 function closeLayer(name) {
@@ -148,7 +150,7 @@ window.addEventListener("popstate", () => {
   if (top) top.close();
 });
 
-if (history.state && history.state.maratonaLayer) history.replaceState(null, "");
+if (history.state && history.state.maratomaLayer) history.replaceState(null, "");
 
 // ---------------------------------------------------------------- capas
 
@@ -1661,7 +1663,7 @@ function renderMenu() {
         <span>Importar backup<span class="menu-sub">Junta com a lista atual, sem apagar nada</span></span></button></li>
     </ul>
     ${notFound.length ? `<p class="menu-foot">Não encontrei no AniList: ${notFound.map(esc).join(", ")}.</p>` : ""}
-    <p class="menu-foot">Maratona${info ? ` v${esc(info.version)}` : ""} · dados de anime do AniList</p>`;
+    <p class="menu-foot">Maratoma${info ? ` v${esc(info.version)}` : ""} · dados de anime do AniList</p>`;
 }
 
 async function startSync() {
@@ -1681,7 +1683,7 @@ async function importFile(file) {
   try {
     payload = JSON.parse(await file.text());
   } catch {
-    toast("Esse arquivo não é um backup do Maratona.", { kind: "error" });
+    toast("Esse arquivo não é um backup do Maratoma.", { kind: "error" });
     return;
   }
   try {

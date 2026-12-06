@@ -1,4 +1,4 @@
-"""Dados iniciais: os animes citados na conversa que deu origem ao Maratona.
+"""Dados iniciais: os animes citados na conversa que deu origem ao Maratoma.
 
 Cada item tem:
 - status: "watching" (Assistindo), "planning" (Na fila) ou "completed" (Assistidos)

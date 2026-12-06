@@ -25,7 +25,7 @@ EPISODES = ROOT / "tests" / "fixtures" / "episodes_mock.json"
 
 class _TempDb(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="maratona-ep-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="maratoma-ep-"))
         self._old_dir = config.DATA_DIR
         config.DATA_DIR = self.tmp / "data"
         store.init_db(seed=False)
@@ -186,7 +186,7 @@ class WatchesTest(_TempDb):
 
 class MigrationTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="maratona-mig-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="maratoma-mig-"))
         self._old_dir = config.DATA_DIR
         config.DATA_DIR = self.tmp / "data"
 
@@ -222,6 +222,24 @@ class MigrationTest(unittest.TestCase):
             self.assertEqual(store.get_entry_by_anime(conn, 790)["progress"], 6)
         # Rodar de novo não faz outra cópia.
         self.assertIsNone(store.init_db(seed=True)["backup"])
+
+    def test_old_maratona_db_is_adopted(self):
+        # Antes de virar Maratoma, o banco se chamava maratona.db.
+        config.DATA_DIR.mkdir(parents=True)
+        store.init_db(seed=False)
+        with store.db() as conn:
+            conn.execute("INSERT INTO anime (id, title_romaji, episodes) VALUES (790, 'Ergo Proxy', 23)")
+            store.create_entry(conn, 790, "watching", progress=2)
+        config.db_path().replace(config.DATA_DIR / config.LEGACY_DB_NAME)
+        self.assertFalse(config.db_path().exists())
+
+        store.init_db(seed=True)
+        self.assertTrue(config.db_path().exists())
+        self.assertFalse((config.DATA_DIR / config.LEGACY_DB_NAME).exists())
+        with store.db() as conn:
+            self.assertEqual(store.get_entry_by_anime(conn, 790)["progress"], 2)
+            # Não recebe os dados iniciais por cima da lista antiga.
+            self.assertEqual(len(store.list_entries(conn)), 1)
 
 
 class LibraryTest(_TempDb):
