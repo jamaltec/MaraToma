@@ -98,14 +98,25 @@ Testar sem internet:
 python server/app.py --mock tests/fixtures/anilist_mock.json --data-dir data-teste --no-browser
 ```
 
-## Ambiente deste PC
-- Python 3.12.10 (winget, escopo do usuário): `%LOCALAPPDATA%\Programs\Python\Python312\python.exe` e `py`.
-- Git em `C:\Program Files\Git`. Num PowerShell aberto antes da instalação, recarregue o PATH. O `push` precisa de um terminal interativo na primeira vez (Git Credential Manager), e depois fica salvo.
-- A rede do PC ("Rede 2", Ethernet) está como **Pública**, e o Firewall libera o `python.exe` do Python312 no perfil Público. O IP é 192.168.0.27 (pode mudar).
-- O banco real do usuário (`data/maratona.db`) ainda está na v1. Ele migra sozinho para a v2 ao abrir a v0.2, com cópia em `data/backups/`.
+## Onde roda (desde 05/12/2026): servidor de casa
+O nome novo do projeto é **MaraToma**. O repositório já se chama assim, mas dentro do app ainda aparece "Maratona".
+- Roda no **JamalServer** (Ubuntu 24.04, `192.168.0.45`), em Docker, gerenciado pelo **Komodo** (`:9120`). O PC Windows deixou de ser o servidor.
+- Endereço: `http://192.168.0.45:8765`.
+- A stack fica no repositório público `jamaltec/docker-infra`, em `stacks/compose/maratoma/compose.yaml`. A ficha do servidor é `docs/SERVIDOR.md`, também nesse repositório.
+- A imagem é montada direto do GitHub (`Dockerfile` na raiz deste repositório, `pull_policy: build`). Por isso este repositório é **público**: o usuário escolheu deixar assim.
+- No Komodo: Run Directory `stacks/compose/maratoma`, **Build Images** ligado e **Pull Images** desligado.
+- **Atualizar o app:** commit e push aqui, depois Deploy no Komodo, que monta a imagem de novo.
+- **Dados:** ficam em `/srv/docker/volumes/maratoma/data`, montado como `/data` dentro do container (UID 1000). O banco do PC foi copiado para lá com `scp` (14 animes e o diário).
+- `MARATOMA_PUBLIC_URL`, no compose, define o endereço que aparece no QR. Sem ela, o QR mostraria o IP interno do container.
+- Horário: vem do `/etc/localtime` montado no container. A variável `TZ` fica de fora de propósito, porque a imagem slim não tem os arquivos de fuso.
+- SSH: `ssh jamal@192.168.0.45`. Ainda não há chave SSH do Claude cadastrada no servidor.
+
+## Ambiente do PC antigo (o usuário vai formatar)
+- Python 3.12 em `%LOCALAPPDATA%\Programs\Python\Python312\python.exe`; Git em `C:\Program Files\Git`.
+- Num clone novo, rode antes do primeiro commit: `git config user.email 356718030+jamaltec@users.noreply.github.com`.
 
 ## Falta fazer
-1. **Abrir no celular** pelo QR do menu ⋯. Ainda não foi testado num celular de verdade.
-2. **Trocar o e-mail dos commits** para o noreply do GitHub (o usuário pediu para ser lembrado).
-3. **Colocar online**: o usuário tem um servidor Ubuntu e um domínio. Fazer **um passo por vez**, só quando ele pedir.
+1. **Trocar o nome no app** de "Maratona" para "MaraToma" (só se o usuário pedir).
+2. **Acesso fora de casa** (domínio e HTTPS): um passo por vez, e só quando o usuário pedir. A ficha do servidor tem os planos (Oracle Cloud, Tailscale).
+3. **Backup do banco** do servidor. Hoje existem só as cópias automáticas feitas antes de cada migração.
 4. Ideias (o usuário ainda não pediu): reassistir, comentário por episódio, aviso de episódio novo (`nextAiring` já vem do AniList), vários perfis (a tabela `profiles` já existe).
