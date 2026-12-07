@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import config
+import genres
 
 SCHEMA_VERSION = 3
 
@@ -290,6 +291,28 @@ def backup_now(label: str) -> Optional[str]:
     return str(target)
 
 
+def daily_backup(now: Optional[datetime] = None) -> Optional[str]:
+    """Uma cópia por dia em data/backups (maratoma-diario-*.db), guardando as últimas BACKUP_KEEP.
+
+    Chamada de hora em hora pelo servidor; só copia se a última cópia diária tem mais de um dia.
+    """
+    folder = config.DATA_DIR / "backups"
+    if not config.db_path().exists():
+        return None
+    now = now or datetime.now()
+    copies = sorted(folder.glob("maratoma-diario-*.db")) if folder.exists() else []
+    made = None
+    if not copies or now.timestamp() - copies[-1].stat().st_mtime >= config.BACKUP_EVERY_HOURS * 3600:
+        made = backup_now("diario")
+        copies = sorted(folder.glob("maratoma-diario-*.db"))
+    for old in copies[: max(0, len(copies) - config.BACKUP_KEEP)]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    return made
+
+
 def init_db(seed: bool = True) -> Dict[str, Any]:
     """Cria/atualiza o banco. Na primeira vez, coloca os dados iniciais."""
     config.covers_dir().mkdir(parents=True, exist_ok=True)
@@ -494,7 +517,7 @@ def anime_to_api(row: sqlite3.Row, *, detail: bool = False) -> Dict[str, Any]:
         "seasonNumber": a.get("season_number"),
         "startDate": a.get("start_date"),
         "endDate": a.get("end_date"),
-        "genres": _loads(a.get("genres"), []),
+        "genres": genres.pt(_loads(a.get("genres"), [])),
         "studios": _loads(a.get("studios"), []),
         "averageScore": a.get("average_score"),
         "cover": {
@@ -679,6 +702,17 @@ def _count_active(conn: sqlite3.Connection, anime_id: int, profile_id: int) -> i
         "SELECT COUNT(*) FROM watches WHERE profile_id = ? AND anime_id = ? AND active = 1",
         (profile_id, int(anime_id)),
     ).fetchone()[0]
+
+
+def _finished_stamp(conn: sqlite3.Connection, anime_id: int, profile_id: int) -> Optional[str]:
+    """Quando terminou: a data do último episódio com data. Tudo sem data = None (vai para o fim de Assistidos)."""
+    day = conn.execute(
+        "SELECT MAX(watched_on) FROM watches WHERE profile_id = ? AND anime_id = ? AND active = 1",
+        (profile_id, int(anime_id)),
+    ).fetchone()[0]
+    if not day:
+        return None
+    return now_iso() if day >= today_local() else _import_stamp(day)
 
 
 def _next_unwatched(active: Iterable[int], total: Optional[int], count: int) -> List[int]:
@@ -945,7 +979,7 @@ def create_entry(conn: sqlite3.Connection, anime_id: int, status: str, *, progre
         (
             profile_id, int(anime_id), status, count, parse_rating(rating), now, now,
             now if status == "watching" else None,
-            now if status == "completed" else None,
+            _finished_stamp(conn, anime_id, profile_id) if status == "completed" else None,
         ),
     )
     log_event(conn, anime_id, "added", {"status": status}, profile_id=profile_id, change=change)
@@ -1017,6 +1051,8 @@ def update_entry(conn: sqlite3.Connection, entry_id: int, patch: Dict[str, Any],
         cpatch["rating"] = patch["rating"]
     now = now_iso()
     new, flags = compute_update(dict(entry), total, cpatch, now)
+    if flags.get("completed"):
+        new["completed_at"] = _finished_stamp(conn, aid, profile_id)
     if not any(new[k] != entry[k] for k in new):
         return flags
     conn.execute(

@@ -9,7 +9,7 @@ Repositório: https://github.com/jamaltec/MaraToma (tags `v0.1` e `v0.2`).
 
 ## Decisões já tomadas (pelo usuário)
 - Dados: **AniList automático** (API GraphQL pública, sem chave): capas, sinopse, episódios e busca para adicionar qualquer anime.
-- Abas: **Assistindo**, **Na fila**, **Assistidos**, **Abandonados** e **Diário**. Abandonados mostra animes e séries juntos (sem seletor); no celular as abas rolam para o lado. O botão **Abandonar** fica embaixo do status, na tela do anime/série (vale para a temporada aberta); para voltar, toca em Assistindo.
+- Abas: **Assistindo**, **Na fila**, **Assistidos**, **Diário**, **Abandonados** e **Estatísticas** (por último). Abandonados mostra animes e séries juntos (sem seletor); no celular as abas rolam para o lado. Marcar vários episódios de uma vez (Assistido, Marcar T como vista, pular eps, digitar o número) pergunta **Quando você viu?** (Hoje, Não lembro = sem data, ou outro dia); o +1 segue com a data de hoje. Em Assistidos, a data de término é a do último episódio com data, e sem data vai para o fim. O botão **Abandonar** fica embaixo do status, na tela do anime/série (vale para a temporada aberta); para voltar, toca em Assistindo.
 - v0.1: **progresso de episódios** (botão +1) e **nota com estrelas** (0,5 a 5, meias estrelas). Sem review por enquanto.
 - v0.2 (temporadas e Diário):
   - **Um card por temporada** na grade. Cada temporada é um anime separado no AniList. Na tela do anime, as temporadas viram abas **T1, T2…**, mais uma aba **Extras** (filmes, OVAs, especiais).
@@ -130,8 +130,19 @@ O nome novo do projeto é **Maratoma** (o repositório está escrito `MaraToma`)
 - Python 3.12 em `%LOCALAPPDATA%\Programs\Python\Python312\python.exe`; Git em `C:\Program Files\Git`.
 - Num clone novo, rode antes do primeiro commit: `git config user.email 356718030+jamaltec@users.noreply.github.com`.
 
+## Aba Estatísticas (feita em 06/12/2026)
+Última aba (`#estatisticas`). Tudo usa **só episódios com data** (o que está no Diário, inclusive os desmarcados que ficaram no Diário), por decisão do usuário.
+- **Recorte:** Tudo | Animes | Séries e período (Este mês, cada ano com registro, Desde sempre). O recorte fica salvo no aparelho (`statsMedia`, `statsPeriod`).
+- **Retrospectiva:** ao escolher um ano, aparece no topo (mês mais intenso, mais assistido, melhor avaliado).
+- **Topo:** horas assistidas, episódios vistos, temporadas terminadas (data de término dentro do período).
+- **Ritmo:** horas por mês (o ano escolhido, ou os últimos 12 meses) com a comparação com o mês passado; calendário estilo GitHub, que mostra as semanas que cabem na tela (uns 5 meses no celular, o ano inteiro no PC); sequência atual e recorde de dias seguidos.
+- **Gostos:** 5 gêneros mais vistos (em horas; "Animação" fica de fora) e top 10 pela **média das notas dos episódios** (mínimo de 2 com nota). Tocar num item abre a temporada mais recente.
+- Destaques juntam as temporadas da mesma franquia: séries pelo `show_id`, animes pela corrente PREQUEL/SEQUEL, com o nome da temporada mais antiga.
+- Servidor: `GET /api/stats?media=all|anime|tv&period=all|month|AAAA` (`server/stats.py`). Gêneros saem em português na API inteira (`server/genres.py`). Front: `renderInsights` em `web/js/app.js`, estilos `.ins-*` e `.cal-*` no fim do `app.css`, cor roxa `--purple`.
+- Rascunho visual aprovado: https://claude.ai/artifact/YKK6QHe2mUFikPUh9PYtt5
+
 ## Falta fazer
 1. **Importar o Diário do Serializd** (feito em 06/12/2026: 116 episódios no servidor). O Serializd não exporta: o usuário salvou as 5 páginas do Diário com Ctrl+S (ficam em `Downloads/logs serialz`). `tools/importar_serializd.py PASTA --mapa data/serializd_mapa.json --servidor URL` monta o plano (sem gravar) e `--aplicar` manda para `POST /api/import/serializd`, que faz cópia do banco em `data/backups`, grava cada episódio com data e nota, e usa `imports (source, ext_id)` para nunca duplicar. Animes vão para o AniList pelo mapa (o Serializd numera como o TMDB: Demon Slayer T4 = Swordsmith Village; Hell's Paradise eps 14+ = 2ª temporada). Decisões do usuário: animes como anime; temporada terminada vai para Assistidos e incompleta para Assistindo (o usuário mudou de ideia sobre o Pausado; as 13 incompletas foram movidas). Se rodar o script de novo, use `--pausar-apos 9999`. Nada do visual do Serializd entra no app.
 2. **Acesso fora de casa** (domínio e HTTPS): um passo por vez, e só quando o usuário pedir. A ficha do servidor tem os planos (Oracle Cloud, Tailscale).
-3. **Backup do banco** do servidor. Hoje existem só as cópias automáticas feitas antes de cada migração.
+3. ~~Backup do banco~~ feito: o servidor copia o banco uma vez por dia em `data/backups/maratoma-diario-*.db` e guarda as últimas 30 (`store.daily_backup`, conferido de hora em hora; `config.BACKUP_KEEP`).
 4. Ideias (o usuário ainda não pediu): reassistir, comentário por episódio, aviso de episódio novo (`nextAiring` já vem do AniList), vários perfis (a tabela `profiles` já existe).

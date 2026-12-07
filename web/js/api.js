@@ -55,5 +55,7 @@ export const api = {
   editWatch: (watchId, patch) => request("PATCH", `/api/watches/${watchId}`, patch),
   deleteWatch: (watchId) => request("DELETE", `/api/watches/${watchId}`),
   diary: (offset = 0) => request("GET", `/api/diary?offset=${offset}`),
+  stats: (media, period) =>
+    request("GET", `/api/stats?media=${encodeURIComponent(media)}&period=${encodeURIComponent(period)}`),
   undo: (token) => request("POST", "/api/undo", { token }),
 };

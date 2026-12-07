@@ -15,11 +15,12 @@ export const STATUS_TABS = [
   { key: "completed", label: "Assistidos", hash: "assistidos" },
 ];
 
-// Abas do topo: as três listas, os abandonados e o Diário (episódios com data).
+// Abas do topo: as três listas, o Diário (episódios com data), os abandonados e as Estatísticas.
 export const TABS = [
   ...STATUS_TABS.map((t) => ({ ...t, color: STATUS[t.key].color })),
-  { key: "dropped", label: "Abandonados", hash: "abandonados", color: STATUS.dropped.color },
   { key: "diary", label: "Diário", hash: "diario", color: "var(--text)" },
+  { key: "dropped", label: "Abandonados", hash: "abandonados", color: STATUS.dropped.color },
+  { key: "stats", label: "Estatísticas", hash: "estatisticas", color: "var(--purple)" },
 ];
 
 // "T2 E10" (ou só "E10" quando não sabemos a temporada).
@@ -139,6 +140,9 @@ export function safeColor(color, fallbackSeed = "") {
   return `hsl(${hash % 360} 35% 38%)`;
 }
 
+// 82.6 -> "82,6"
+export const decimal = (n) => String(n ?? 0).replace(".", ",");
+
 export function plural(n, singular, pluralForm) {
   return `${n} ${n === 1 ? singular : pluralForm}`;
 }
@@ -256,6 +260,7 @@ const PATHS = {
   calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   circle: '<circle cx="12" cy="12" r="8.5"/>',
   checkCircle: '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M7.8 12.3l2.9 2.9 5.5-5.6" stroke="#10151a" stroke-width="2.3"/>',
+  chart: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
   checkAll: '<path d="M3 12.5l4 4L15 8.5"/><path d="M11.5 15.5l1 1L21 8"/>',
 };
 

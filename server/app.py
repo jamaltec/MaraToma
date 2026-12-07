@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config  # noqa: E402
 import library  # noqa: E402
+import stats  # noqa: E402
 import store  # noqa: E402
 import tmdb  # noqa: E402
 from anilist import AniListClient, AniListError, MockAniListClient  # noqa: E402
@@ -133,6 +134,19 @@ def media_to_api(media: Dict[str, Any]) -> Dict[str, Any]:
         "cover": {"url": media.get("cover_url"), "color": media.get("cover_color"), "local": None},
         "siteUrl": media.get("site_url"),
     }
+
+
+def backup_loop() -> None:
+    """Cópia diária do banco (ver store.daily_backup). Confere de hora em hora."""
+    import time
+    while True:
+        try:
+            made = store.daily_backup()
+            if made:
+                print(f"Cópia diária do banco: {os.path.basename(made)}")
+        except Exception as exc:  # um erro aqui nunca derruba o servidor
+            print(f"Não consegui fazer a cópia diária do banco: {exc}")
+        time.sleep(3600)
 
 
 def lan_addresses() -> List[str]:
@@ -449,6 +463,16 @@ def api_import(handler, match, query, body):
         counts = store.import_all(conn, body)
     LIB.sync.trigger()
     return {"imported": counts}
+
+
+@route("GET", r"/api/stats")
+def api_stats(handler, match, query, body):
+    media = (query.get("media") or ["all"])[0]
+    period = (query.get("period") or ["all"])[0]
+    if not (period in ("all", "month") or re.fullmatch(r"(19|20)\d\d", period)):
+        raise ApiError("Período inválido.")
+    with store.db() as conn:
+        return stats.compute(conn, media, period)
 
 
 @route("POST", r"/api/import/(serializd)")
@@ -797,6 +821,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     STATE["port"] = port
     print_banner(port, args.host)
     LIB.sync.trigger()
+    threading.Thread(target=backup_loop, name="maratoma-backup", daemon=True).start()
     if not args.no_browser:
         threading.Timer(1.0, lambda: webbrowser.open(local_url)).start()
     try:

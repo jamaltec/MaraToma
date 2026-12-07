@@ -43,6 +43,10 @@ DEFAULT_PROFILE_ID = 1
 
 MAX_REQUEST_BYTES = 20 * 1024 * 1024  # limite de upload (importar backup)
 
+# Cópia automática do banco em data/backups: uma por dia, guardando as últimas 30.
+BACKUP_EVERY_HOURS = 24
+BACKUP_KEEP = 30
+
 
 def db_path() -> Path:
     return DATA_DIR / "maratoma.db"
