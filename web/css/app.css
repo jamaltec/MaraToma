@@ -1219,6 +1219,30 @@ main {
 .r-medio.ep-reaction, .r-medio.diary-reaction { color: var(--text-2); }
 .r-ruim.ep-reaction, .r-ruim.diary-reaction { color: var(--danger); }
 
+/* pop-up "Acabou no Jellyfin" (beta) */
+.jf-kicker {
+  margin: 14px 18px 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--orange);
+}
+.jf-from { margin-top: -6px; font-size: 12px; color: var(--text-3); }
+.jf-change { display: inline; padding: 0 0 0 6px; font-size: 13px; }
+.jf-select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--panel-2);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.jf-ep { margin-top: 8px; font-size: 13px; color: var(--text-2); }
+.jf-ep input { width: 90px; }
+
 /* ------------------------------------------------------------------ menu */
 
 .menu-title {

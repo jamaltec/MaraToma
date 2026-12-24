@@ -85,6 +85,8 @@ const state = {
   serverInfo: null,
   tmdb: null, // { configured, source, hint }
   tmdbSaving: false,
+  // Jellyfin (beta): avaliações pendentes de quando você termina de assistir.
+  jellyfin: { items: [], snoozed: new Set(), loading: false },
 };
 
 const MEDIA_TABS = new Set(["planning", "completed"]);
@@ -1916,6 +1918,153 @@ function setupStars(panel) {
   });
 }
 
+// ---------------------------------------------------------------- Jellyfin (beta): avaliar ao terminar
+
+// Busca o que você terminou no Jellyfin e abre o pop-up do primeiro que ainda não foi adiado.
+// force = veio do link do Telegram (#jellyfin): abre mesmo se você tinha tocado em "Depois".
+async function checkJellyfin({ force = false } = {}) {
+  const jf = state.jellyfin;
+  if (jf.loading) return;
+  jf.loading = true;
+  try {
+    const res = await api.jellyfinPending();
+    jf.items = res.items || [];
+  } catch {
+    return; // servidor antigo ou fora do ar: o pop-up é extra, nunca atrapalha
+  } finally {
+    jf.loading = false;
+  }
+  if (force) jf.snoozed.clear();
+  if (layers.length) return; // não abre por cima de outra coisa
+  const next = jf.items.find((i) => !jf.snoozed.has(i.id));
+  if (next) openJellyfin(next);
+  else if (force) toast("Nada para avaliar do Jellyfin ✓");
+}
+
+function openJellyfin(item) {
+  openEditor({
+    kind: "jellyfin", item, reaction: null, picking: !item.animeId,
+    animeId: item.animeId, episode: item.episode || item.jellyfin.episode || 1,
+  });
+}
+
+function jellyfinChoices(ed) {
+  const order = { watching: 0, paused: 1, planning: 2, completed: 3, dropped: 4 };
+  const list = [...state.entries].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) ||
+    title(a.anime).localeCompare(title(b.anime), "pt-BR"));
+  return list.map((e) => {
+    const season = e.anime.seasonNumber ? ` · T${e.anime.seasonNumber}` : "";
+    return `<option value="${e.animeId}"${e.animeId === ed.animeId ? " selected" : ""}>${esc(title(e.anime) + season)}</option>`;
+  }).join("");
+}
+
+function jellyfinEditorHtml(ed, close) {
+  const it = ed.item;
+  const jf = it.jellyfin || {};
+  const anime = (ed.animeId === it.animeId ? it.anime : entryByAnime(ed.animeId)?.anime) || null;
+  const isMovie = it.kind === "movie";
+  const code = isMovie ? "Filme" : U.episodeCode(anime?.seasonNumber || null, ed.episode);
+  const epTitle = ed.animeId === it.animeId ? it.episodeTitle : null;
+  const name = anime ? title(anime) : jf.seriesName || jf.name || "?";
+  const fromJf = isMovie ? jf.name : `${jf.seriesName || ""} · S${jf.season ?? "?"}E${jf.episode ?? "?"}`;
+  const today = U.todayStr();
+  const already = it.watch && ed.animeId === it.animeId;
+  const left = state.jellyfin.items.length;
+  const picker = ed.picking ? `
+    <div class="field jf-pick">
+      <span class="field-label">${it.animeId ? "Qual foi?" : "Não achei na sua lista. Qual foi?"}</span>
+      <select id="jf-anime" class="jf-select" aria-label="Anime ou série">
+        ${ed.animeId ? "" : `<option value="" selected disabled>Escolha…</option>`}${jellyfinChoices(ed)}
+      </select>
+      ${isMovie ? "" : `<label class="field-row jf-ep">Episódio
+        <input type="number" id="jf-episode" class="date-input" min="1" step="1" value="${ed.episode}"></label>`}
+    </div>` : "";
+  return `${close}
+    <p class="jf-kicker">🍿 Acabou no Jellyfin${left > 1 ? ` · ${left} para avaliar` : ""}</p>
+    <h2 class="menu-title" id="editor-title">${esc(code)}${epTitle ? ` · ${esc(epTitle)}` : ""}</h2>
+    <p class="editor-sub">${esc(name)}${ed.picking ? "" : ` <button type="button" class="link-btn jf-change" data-action="jf-change">${it.sure ? "Trocar" : "Não é esse? Trocar"}</button>`}</p>
+    ${fromJf ? `<p class="editor-sub jf-from">No Jellyfin: ${esc(fromJf)}</p>` : ""}
+    <div class="editor-body">
+      ${picker}
+      <div class="field">
+        <span class="field-label">O que achou?</span>
+        ${reactionPickerHtml(ed.reaction, "jf-reaction")}
+      </div>
+      <div class="field">
+        ${already ? `<p class="field-hint">Já estava marcado no Maratoma: só salva o comentário.</p>` : `<span class="field-label">Quando você viu?</span>`}
+        <button type="button" class="btn primary block" data-action="jf-save" data-when="default"
+          ${ed.animeId ? "" : "disabled"}>${already ? "Salvar comentário" : `${U.icon("calendar", 18)} Salvar · ${esc(it.watchedOn === today ? "Hoje" : U.formatDay(it.watchedOn))}`}</button>
+        ${already ? "" : `<div class="field-row mark-date-row">
+          <input type="date" id="jf-date" class="date-input" max="${today}" min="1950-01-01" aria-label="Outro dia">
+          <button type="button" class="btn small" data-action="jf-save" data-when="date" ${ed.animeId ? "" : "disabled"}>Usar este dia</button>
+        </div>`}
+      </div>
+      <div class="editor-actions">
+        <button type="button" class="link-btn" data-action="jf-later">Depois</button>
+        <span class="spacer"></span>
+        <button type="button" class="link-btn" data-action="jf-dismiss">Não avaliar</button>
+      </div>
+    </div>`;
+}
+
+function dropJellyfin(id) {
+  state.jellyfin.items = state.jellyfin.items.filter((i) => i.id !== id);
+}
+
+// Fecha o pop-up e, se ainda houver outro pendente, abre o próximo.
+function nextJellyfin() {
+  closeLayerThen("editor", () => {
+    const next = state.jellyfin.items.find((i) => !state.jellyfin.snoozed.has(i.id));
+    if (next && !layers.length) openJellyfin(next);
+  });
+}
+
+async function saveJellyfin(when) {
+  const ed = state.editor;
+  if (!ed || ed.kind !== "jellyfin") return;
+  let watchedOn = ed.item.watchedOn;
+  if (when === "date") {
+    watchedOn = $("#jf-date").value;
+    if (!watchedOn) {
+      toast("Escolha o dia no calendário primeiro.", { kind: "error" });
+      return;
+    }
+  }
+  if (!ed.animeId) {
+    toast("Escolha qual anime ou série foi.", { kind: "error" });
+    return;
+  }
+  const body = { animeId: ed.animeId, episode: ed.episode, watchedOn };
+  if (ed.reaction) body.reaction = ed.reaction;
+  try {
+    const res = await api.jellyfinRate(ed.item.id, body);
+    upsertEntry(res.entry);
+    invalidateDiary();
+    refreshViews();
+    dropJellyfin(ed.item.id);
+    const anime = res.entry?.anime;
+    const code = ed.item.kind === "movie" ? "Filme" : U.episodeCode(anime?.seasonNumber || null, res.watch.episode);
+    const said = res.watch.reaction ? `${U.reactionText(res.watch.reaction)} · ` : "";
+    toast(`${said}${code} ✓`, { action: undoAction(res.undo) });
+    nextJellyfin();
+  } catch (err) {
+    toast(err.message, { kind: "error" });
+  }
+}
+
+async function dismissJellyfin() {
+  const ed = state.editor;
+  if (!ed || ed.kind !== "jellyfin") return;
+  try {
+    await api.jellyfinDismiss(ed.item.id);
+    dropJellyfin(ed.item.id);
+    toast("Ok, sem avaliação");
+    nextJellyfin();
+  } catch (err) {
+    toast(err.message, { kind: "error" });
+  }
+}
+
 // ---------------------------------------------------------------- editor de episódio (data, nota) e perguntas
 
 let editorFocus = null;
@@ -1973,6 +2122,11 @@ function renderEditor() {
           </div>
         </div>
       </div>`;
+    return;
+  }
+
+  if (ed.kind === "jellyfin") {
+    panel.innerHTML = jellyfinEditorHtml(ed, close);
     return;
   }
 
@@ -2400,6 +2554,32 @@ document.addEventListener("click", (event) => {
       }
       break;
     }
+    case "jf-reaction": {
+      const ed = state.editor;
+      if (!ed || ed.kind !== "jellyfin") break;
+      ed.reaction = ed.reaction === el.dataset.reaction ? null : el.dataset.reaction;
+      renderEditor();
+      break;
+    }
+    case "jf-change": {
+      const ed = state.editor;
+      if (!ed || ed.kind !== "jellyfin") break;
+      ed.picking = true;
+      renderEditor();
+      break;
+    }
+    case "jf-save":
+      saveJellyfin(el.dataset.when);
+      break;
+    case "jf-later": {
+      const ed = state.editor;
+      if (ed && ed.kind === "jellyfin") state.jellyfin.snoozed.add(ed.item.id);
+      closeLayer("editor");
+      break;
+    }
+    case "jf-dismiss":
+      dismissJellyfin();
+      break;
     case "mark-reaction": {
       const ed = state.editor;
       if (!ed || ed.kind !== "mark") break;
@@ -2639,6 +2819,13 @@ function init() {
   const editorPanel = $("#editor-panel");
   setupStars(editorPanel);
   editorPanel.addEventListener("change", (event) => {
+    const ed0 = state.editor;
+    if (ed0 && ed0.kind === "jellyfin" && event.target.matches("#jf-anime, #jf-episode")) {
+      if (event.target.id === "jf-anime") ed0.animeId = Number(event.target.value) || null;
+      else ed0.episode = Math.max(1, parseInt(event.target.value, 10) || 1);
+      renderEditor();
+      return;
+    }
     if (!event.target.matches("#watch-date")) return;
     const ed = state.editor;
     const value = event.target.value || null;
@@ -2665,6 +2852,11 @@ function init() {
   });
 
   window.addEventListener("hashchange", () => {
+    if (location.hash === "#jellyfin") {
+      history.replaceState(history.state, "", `#${U.TABS.find((t) => t.key === state.tab)?.hash || U.TABS[0].hash}`);
+      checkJellyfin({ force: true });
+      return;
+    }
     const tab = tabFromHash();
     if (tab && tab !== state.tab) setTab(tab);
   });
@@ -2672,6 +2864,7 @@ function init() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     if (state.loaded) loadLibrary();
+    checkJellyfin();
     if (state.diary.loaded) invalidateDiary();
     else invalidateInsights();
   });
@@ -2679,9 +2872,16 @@ function init() {
     if (state.tab === "stats" && state.insights.data && !$("#list-view").hidden) renderInsights();
   }, 150));
 
+  // Link do aviso do Telegram: .../#jellyfin abre o pop-up de avaliar.
+  const fromJellyfinLink = location.hash === "#jellyfin";
   if (!tabFromHash()) history.replaceState(history.state, "", `#${U.TABS[0].hash}`);
   renderList();
   loadLibrary();
+  // Espera a lista carregar (o pop-up usa os nomes dela) e depois confere o Jellyfin a cada minuto.
+  setTimeout(() => checkJellyfin({ force: fromJellyfinLink }), 1200);
+  setInterval(() => {
+    if (document.visibilityState === "visible") checkJellyfin();
+  }, 60000);
 }
 
 init();
