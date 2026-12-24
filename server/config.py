@@ -5,7 +5,7 @@ Tudo que pode mudar de uma instalação para outra fica aqui, num lugar só.
 from pathlib import Path
 
 APP_NAME = "Maratoma"
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.4.0"
 # Só ASCII: com acento (ex.: "séries") o AniList recusa tudo com erro 403.
 USER_AGENT = f"{APP_NAME}/{APP_VERSION} (rastreador pessoal de animes e series)"
 

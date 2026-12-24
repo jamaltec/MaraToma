@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import config
 import genres
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 STATUSES = ("watching", "planning", "completed", "paused", "dropped")
 
@@ -160,6 +160,14 @@ CREATE TABLE IF NOT EXISTS imports (
   PRIMARY KEY (source, ext_id)
 );
 """
+
+# Versão 4: comentário rápido do episódio (de "ABSOLUTE CINEMA" a "Perdi meu tempo").
+SCHEMA_V4_SQL = """
+ALTER TABLE watches ADD COLUMN reaction TEXT;  -- uma das chaves de REACTIONS; NULL = sem comentário
+"""
+
+# Comentários rápidos, do melhor para o pior. Os rótulos ficam no front (web/js/util.js).
+REACTIONS = ("cinema", "valeu", "cumpriu", "desejar", "perdi")
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _UNSET = object()
@@ -331,6 +339,9 @@ def init_db(seed: bool = True) -> Dict[str, Any]:
         if version < 3:
             conn.executescript(SCHEMA_V3_SQL)
             conn.execute("PRAGMA user_version = 3")
+        if version < 4:
+            conn.executescript(SCHEMA_V4_SQL)
+            conn.execute("PRAGMA user_version = 4")
         conn.execute(
             "INSERT OR IGNORE INTO profiles (id, name, created_at) VALUES (?, ?, ?)",
             (config.DEFAULT_PROFILE_ID, "Eu", now_iso()),
@@ -730,13 +741,14 @@ def _next_unwatched(active: Iterable[int], total: Optional[int], count: int) -> 
 
 
 def _insert_watches(conn: sqlite3.Connection, anime_id: int, numbers: Iterable[int], watched_on: Optional[str],
-                    change: Change, profile_id: int, rating: Optional[int] = None) -> None:
+                    change: Change, profile_id: int, rating: Optional[int] = None,
+                    reaction: Optional[str] = None) -> None:
     stamp = now_iso()
     for n in numbers:
         cur = conn.execute(
-            "INSERT INTO watches (profile_id, anime_id, episode, watched_on, rating, active, created_at) "
-            "VALUES (?, ?, ?, ?, ?, 1, ?)",
-            (profile_id, int(anime_id), int(n), watched_on, rating, stamp),
+            "INSERT INTO watches (profile_id, anime_id, episode, watched_on, rating, reaction, active, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+            (profile_id, int(anime_id), int(n), watched_on, rating, reaction, stamp),
         )
         change.added.append(int(cur.lastrowid))
 
@@ -765,6 +777,7 @@ def watch_to_api(row: sqlite3.Row) -> Dict[str, Any]:
         "episode": row["episode"],
         "watchedOn": row["watched_on"],
         "rating": _rating_to_api(row["rating"]),
+        "reaction": row["reaction"],
         "active": bool(row["active"]),
         "createdAt": row["created_at"],
     }
@@ -863,6 +876,15 @@ def parse_rating(value: Any) -> Optional[int]:
     if not 1 <= halves <= 10:
         raise StoreError("A nota vai de 0,5 a 5 estrelas.")
     return int(halves)
+
+
+def parse_reaction(value: Any) -> Optional[str]:
+    """Comentário rápido do episódio: uma das chaves de REACTIONS, ou vazio/None para tirar."""
+    if value is None or value == "":
+        return None
+    if value not in REACTIONS:
+        raise StoreError("Comentário inválido.")
+    return str(value)
 
 
 def compute_update(entry: Dict[str, Any], episodes: Optional[int], patch: Dict[str, Any], now: str
@@ -1088,7 +1110,7 @@ def delete_entry(conn: sqlite3.Connection, entry_id: int, profile_id: int = conf
 
 
 def mark_episodes(conn: sqlite3.Connection, anime_id: int, numbers: Iterable[Any], watched_on: Optional[str],
-                  *, rating: Any = None, profile_id: int = config.DEFAULT_PROFILE_ID
+                  *, rating: Any = None, reaction: Any = None, profile_id: int = config.DEFAULT_PROFILE_ID
                   ) -> Tuple[int, Dict[str, bool], Change]:
     """Marca episódios como vistos. Se o anime não estiver na lista, entra em Assistindo."""
     anime = get_anime_row(conn, anime_id)
@@ -1105,6 +1127,7 @@ def mark_episodes(conn: sqlite3.Connection, anime_id: int, numbers: Iterable[Any
         raise StoreError(f"Esse anime tem {total} episódios.")
     watched_on = parse_watched_on(watched_on)
     rating_halves = parse_rating(rating)
+    reaction = parse_reaction(reaction)
     entry = get_entry_by_anime(conn, anime_id, profile_id)
     change = Change(anime_id, entry, profile_id)
     flags: Dict[str, bool] = {}
@@ -1115,7 +1138,7 @@ def mark_episodes(conn: sqlite3.Connection, anime_id: int, numbers: Iterable[Any
         entry_id = entry["id"]
     active = {r["episode"] for r in _active_watches(conn, anime_id, profile_id)}
     _insert_watches(conn, anime_id, [n for n in nums if n not in active], watched_on, change, profile_id,
-                    rating_halves)
+                    rating_halves, reaction)
     flags.update(update_entry(conn, entry_id, {}, profile_id, change=change, sync_only=True))
     return entry_id, flags, change
 
@@ -1137,13 +1160,15 @@ def delete_watch(conn: sqlite3.Connection, watch_id: int, profile_id: int = conf
 
 def edit_watch(conn: sqlite3.Connection, watch_id: int, patch: Dict[str, Any],
                profile_id: int = config.DEFAULT_PROFILE_ID) -> Dict[str, Any]:
-    """Troca a data ou a nota de um episódio visto."""
+    """Troca a data, a nota ou o comentário de um episódio visto."""
     row = get_watch_row(conn, watch_id, profile_id)
     if not row:
         raise StoreError("Esse registro não existe mais.", 404)
     watched_on = parse_watched_on(patch["watchedOn"]) if "watchedOn" in patch else row["watched_on"]
     rating = parse_rating(patch.get("rating")) if "rating" in patch else row["rating"]
-    conn.execute("UPDATE watches SET watched_on = ?, rating = ? WHERE id = ?", (watched_on, rating, row["id"]))
+    reaction = parse_reaction(patch.get("reaction")) if "reaction" in patch else row["reaction"]
+    conn.execute("UPDATE watches SET watched_on = ?, rating = ?, reaction = ? WHERE id = ?",
+                 (watched_on, rating, reaction, row["id"]))
     return watch_to_api(get_watch_row(conn, watch_id, profile_id))
 
 
@@ -1167,9 +1192,9 @@ def apply_undo(conn: sqlite3.Connection, token: Any) -> int:
             if not isinstance(r, dict) or int(r.get("anime_id", -1)) != aid:
                 continue
             conn.execute(
-                "INSERT OR IGNORE INTO watches (id, profile_id, anime_id, episode, watched_on, rating, active, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (int(r["id"]), pid, aid, int(r["episode"]), r.get("watched_on"), r.get("rating"),
+                "INSERT OR IGNORE INTO watches (id, profile_id, anime_id, episode, watched_on, rating, reaction, "
+                "active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (int(r["id"]), pid, aid, int(r["episode"]), r.get("watched_on"), r.get("rating"), r.get("reaction"),
                  1 if r.get("active") else 0, r.get("created_at") or now_iso()),
             )
         for wid in archived:
@@ -1488,7 +1513,8 @@ def export_all(conn: sqlite3.Connection) -> Dict[str, Any]:
         })
     watches = [
         {"profile_id": r["profile_id"], "anime_id": r["anime_id"], "episode": r["episode"],
-         "watched_on": r["watched_on"], "rating": _rating_to_api(r["rating"]), "active": bool(r["active"]),
+         "watched_on": r["watched_on"], "rating": _rating_to_api(r["rating"]), "reaction": r["reaction"],
+         "active": bool(r["active"]),
          "created_at": r["created_at"]}
         for r in conn.execute("SELECT * FROM watches ORDER BY id")
     ]
@@ -1587,6 +1613,7 @@ def import_all(conn: sqlite3.Connection, payload: Dict[str, Any]) -> Dict[str, i
             key = (int(w.get("profile_id") or 1), int(w["anime_id"]), int(w["episode"]),
                    w.get("watched_on") or None, str(w["created_at"]))
             rating = parse_rating(w.get("rating"))
+            reaction = w.get("reaction") if w.get("reaction") in REACTIONS else None
             if key[3] is not None:
                 parse_watched_on(key[3])
         except (KeyError, TypeError, ValueError, StoreError):
@@ -1600,9 +1627,9 @@ def import_all(conn: sqlite3.Connection, payload: Dict[str, Any]) -> Dict[str, i
         ).fetchone():
             active = 0
         conn.execute(
-            "INSERT INTO watches (profile_id, anime_id, episode, watched_on, rating, active, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (key[0], key[1], key[2], key[3], rating, active, key[4]),
+            "INSERT INTO watches (profile_id, anime_id, episode, watched_on, rating, reaction, active, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (key[0], key[1], key[2], key[3], rating, reaction, active, key[4]),
         )
         existing_watches.add(key)
         counts["watches"] += 1

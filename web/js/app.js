@@ -435,7 +435,7 @@ function diaryRowHtml(item) {
       <span class="diary-text">
         <span class="diary-title">${esc(name)}</span>
         <span class="diary-ep">${esc(code + epTitle)}</span>
-        ${item.rating ? `<span class="diary-stars">${U.formatStars(item.rating)}</span>` : ""}
+        ${item.rating || item.reaction ? `<span class="diary-meta">${item.rating ? `<span class="diary-stars">${U.formatStars(item.rating)}</span>` : ""}${item.reaction ? `<span class="diary-reaction r-${esc(item.reaction)}">${esc(U.reactionText(item.reaction))}</span>` : ""}</span>` : ""}
       </span>
       <span class="diary-date">${esc(U.formatDay(item.watchedOn))}</span>
     </button>
@@ -1025,14 +1025,14 @@ function seasonOf(animeId) {
   return fromFranchise || fromDetail || entryByAnime(animeId)?.anime?.seasonNumber || null;
 }
 
-async function markEpisodes(animeId, numbers, { label = null, watchedOn = U.todayStr() } = {}) {
+async function markEpisodes(animeId, numbers, { label = null, watchedOn = U.todayStr(), reaction = null } = {}) {
   const eps = detailEpisodes(animeId);
   if (eps) {
     for (const item of eps.items) if (numbers.includes(item.number) && !item.watch) item.watch = { pending: true };
     renderDetail();
   }
   try {
-    const res = await api.markWatches(animeId, numbers, watchedOn);
+    const res = await api.markWatches(animeId, numbers, watchedOn, reaction);
     upsertEntry(res.entry);
     markSearchResult(animeId, res.entry);
     markRelation(animeId, res.entry);
@@ -1045,7 +1045,8 @@ async function markEpisodes(animeId, numbers, { label = null, watchedOn = U.toda
       const code = U.episodeCode(seasonOf(animeId), numbers[numbers.length - 1]);
       const where = watchedOn ? "no Diário" : "marcados, sem data";
       const text = label || (numbers.length === 1 ? `✓ ${code} ${watchedOn ? "no Diário" : "marcado, sem data"}` : `✓ ${numbers.length} episódios ${where}`);
-      toast(text, { action: undoAction(res.undo) });
+      const said = reaction ? ` · ${U.reactionText(reaction)}` : "";
+      toast(text + said, { action: undoAction(res.undo) });
     }
   } catch (err) {
     toast(err.message, { kind: "error" });
@@ -1076,7 +1077,33 @@ function onEpisodeTap(number) {
     openEditor({ kind: "gap", animeId: d.animeId, number, missing });
     return;
   }
-  markEpisodes(d.animeId, [number]);
+  askMark({ animeId: d.animeId, number });
+}
+
+// Um episódio: pop-up com o comentário rápido (opcional) e a data (Hoje ou outro dia).
+function askMark({ animeId, number, replace = false }) {
+  const d = state.detail;
+  const item = detailEpisodes(animeId)?.items.find((i) => i.number === number);
+  const editor = {
+    kind: "mark", animeId, number, reaction: null,
+    anime: d?.data?.anime || d?.seed || entryByAnime(animeId)?.anime || {},
+    episodeTitle: item?.title || null,
+    seasonNumber: seasonOf(animeId),
+  };
+  if (replace && state.editor) {
+    state.editor = editor;
+    renderEditor();
+  } else {
+    openEditor(editor);
+  }
+}
+
+function reactionPickerHtml(selected, action) {
+  return `<div class="reactions" role="group" aria-label="O que achou?">${U.REACTIONS.map((r) => `
+    <button type="button" class="reaction r-${r.key}${selected === r.key ? " on" : ""}" data-action="${action}"
+      data-reaction="${r.key}" aria-pressed="${selected === r.key}">
+      <span class="reaction-emoji" aria-hidden="true">${r.emoji}</span><span>${esc(r.label)}</span></button>`).join("")}
+  </div>`;
 }
 
 // Marcar vários episódios de uma vez: pergunta a data. Só o que tem data entra no Diário.
@@ -1120,11 +1147,12 @@ async function saveWatch(patch) {
       if (item && item.watch && item.watch.id === res.watch.id) item.watch = res.watch;
     }
     const di = diaryItem(res.watch.id);
-    if (di) Object.assign(di, { watchedOn: res.watch.watchedOn, rating: res.watch.rating });
+    if (di) Object.assign(di, { watchedOn: res.watch.watchedOn, rating: res.watch.rating, reaction: res.watch.reaction });
     if ("watchedOn" in patch) invalidateDiary();
     renderEditor();
     refreshViews();
     toast("watchedOn" in patch ? (res.watch.watchedOn ? "Data salva ✓" : "Tirado do Diário (continua marcado)") :
+      "reaction" in patch ? (res.watch.reaction ? U.reactionText(res.watch.reaction) : "Comentário removido") :
       res.watch.rating ? `Nota do episódio: ${U.formatStars(res.watch.rating)}` : "Nota removida");
   } catch (err) {
     toast(err.message, { kind: "error" });
@@ -1573,6 +1601,7 @@ function episodeRowHtml(item, season) {
   if (seen && !w.pending) {
     sub.push(`<span class="ep-seen">✓ ${w.watchedOn ? `visto ${esc(U.formatDay(w.watchedOn))}` : "visto"}</span>`);
     if (w.rating) sub.push(`<span class="ep-stars">${U.formatStars(w.rating)}</span>`);
+    if (w.reaction) sub.push(`<span class="ep-reaction r-${esc(w.reaction)}">${esc(U.reactionText(w.reaction))}</span>`);
   } else if (item.notAired) {
     const when = item.airingAt ? U.formatWhen(new Date(item.airingAt * 1000).toISOString()) : U.formatDay(item.aired);
     sub.push(when ? `estreia ${esc(when)}` : "ainda não saiu");
@@ -1947,6 +1976,30 @@ function renderEditor() {
     return;
   }
 
+  if (ed.kind === "mark") {
+    const today = U.todayStr();
+    const code = U.episodeCode(ed.seasonNumber, ed.number);
+    panel.innerHTML = `${close}
+      <h2 class="menu-title" id="editor-title">${esc(code)}${ed.episodeTitle ? ` · ${esc(ed.episodeTitle)}` : ""}</h2>
+      <p class="editor-sub">${esc(title(ed.anime || {}))}</p>
+      <div class="editor-body">
+        <div class="field">
+          <span class="field-label">O que achou? <span class="field-opt">(opcional)</span></span>
+          ${reactionPickerHtml(ed.reaction, "mark-reaction")}
+        </div>
+        <div class="field">
+          <span class="field-label">Quando você viu?</span>
+          <button type="button" class="btn primary block" data-action="mark-pick" data-when="today">${U.icon("calendar", 18)} Hoje</button>
+          <div class="field-row mark-date-row">
+            <input type="date" id="mark-date" class="date-input" max="${today}" min="1950-01-01" aria-label="Outro dia">
+            <button type="button" class="btn small" data-action="mark-pick" data-when="date">Usar este dia</button>
+          </div>
+          <button type="button" class="link-btn" data-action="mark-pick" data-when="none">Não lembro (marca sem data, fora do Diário)</button>
+        </div>
+      </div>`;
+    return;
+  }
+
   if (ed.kind === "gap") {
     const n = ed.number;
     const m = ed.missing;
@@ -1979,6 +2032,10 @@ function renderEditor() {
         <p class="field-hint">${w.watchedOn
           ? "Aparece no Diário nesse dia."
           : "Sem data: conta como visto, mas não aparece no Diário."}</p>
+      </div>
+      <div class="field">
+        <span class="field-label">O que achou?</span>
+        ${reactionPickerHtml(w.reaction, "watch-reaction")}
       </div>
       <div class="field">
         <span class="field-label">Nota do episódio</span>
@@ -2338,10 +2395,38 @@ document.addEventListener("click", (event) => {
           askWhen({ count: numbers.length, animeId: ed.animeId, replace: true,
             onPick: (watchedOn) => markEpisodes(ed.animeId, numbers, { watchedOn }) });
         } else {
-          closeLayer("editor");
-          markEpisodes(ed.animeId, [ed.number]);
+          askMark({ animeId: ed.animeId, number: ed.number, replace: true });
         }
       }
+      break;
+    }
+    case "mark-reaction": {
+      const ed = state.editor;
+      if (!ed || ed.kind !== "mark") break;
+      ed.reaction = ed.reaction === el.dataset.reaction ? null : el.dataset.reaction;
+      renderEditor();
+      break;
+    }
+    case "mark-pick": {
+      const ed = state.editor;
+      if (!ed || ed.kind !== "mark") break;
+      let value = null;
+      if (el.dataset.when === "today") value = U.todayStr();
+      else if (el.dataset.when === "date") {
+        value = $("#mark-date").value;
+        if (!value) {
+          toast("Escolha o dia no calendário primeiro.", { kind: "error" });
+          break;
+        }
+      }
+      closeLayer("editor");
+      markEpisodes(ed.animeId, [ed.number], { watchedOn: value, reaction: ed.reaction });
+      break;
+    }
+    case "watch-reaction": {
+      const ed = state.editor;
+      if (!ed || ed.kind !== "watch") break;
+      saveWatch({ reaction: ed.watch.reaction === el.dataset.reaction ? null : el.dataset.reaction });
       break;
     }
     case "when-pick": {
