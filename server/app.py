@@ -284,7 +284,8 @@ def api_mark_watches(handler, match, query, body):
     watched_on = body.get("watchedOn", store.today_local())
     with store.db() as conn:
         entry_id, flags, change = store.mark_episodes(
-            conn, anime_id, numbers, watched_on, rating=body.get("rating")
+            conn, anime_id, numbers, watched_on, rating=body.get("rating"),
+            reaction=body.get("reaction"),
         )
         entry = store.get_entry_api(conn, entry_id)
         watches = store.watches_for_anime(conn, anime_id)
@@ -295,7 +296,7 @@ def api_mark_watches(handler, match, query, body):
 
 @route("PATCH", r"/api/watches/(\d+)")
 def api_edit_watch(handler, match, query, body):
-    patch = {k: body[k] for k in ("watchedOn", "rating") if k in body}
+    patch = {k: body[k] for k in ("watchedOn", "rating", "reaction") if k in body}
     if not patch:
         raise ApiError("Nada para atualizar.")
     with store.db() as conn:

@@ -116,6 +116,20 @@ export const MEDIA = {
   anime: { label: "Animes", one: "anime", source: "AniList" },
   tv: { label: "Séries", one: "série", source: "TMDB" },
 };
+// Comentário rápido do episódio, do melhor para o pior (as chaves batem com store.REACTIONS).
+export const REACTIONS = [
+  { key: "cinema", emoji: "🎬", label: "ABSOLUTE CINEMA" },
+  { key: "otimo", emoji: "🔥", label: "Brabo demais" },
+  { key: "bom", emoji: "👍", label: "Bom" },
+  { key: "medio", emoji: "😐", label: "Médio" },
+  { key: "ruim", emoji: "👎", label: "Ruim" },
+];
+export const reactionOf = (key) => REACTIONS.find((r) => r.key === key) || null;
+export const reactionText = (key) => {
+  const r = reactionOf(key);
+  return r ? `${r.emoji} ${r.label}` : "";
+};
+
 export const isTv = (item) => !!item && item.mediaType === "tv";
 
 export const formatLabel = (f) => FORMATS[f] || f || "";

@@ -1172,6 +1172,53 @@ main {
 .editor-actions .spacer { flex: 1; }
 .editor-actions.stack { flex-direction: column; align-items: stretch; margin: 6px 18px 0; border-top: 0; }
 
+/* comentário rápido do episódio (ABSOLUTE CINEMA … Ruim) */
+.reactions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.reaction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--panel-2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, transform 0.08s;
+}
+.reaction:active { transform: scale(0.97); }
+.reaction-emoji { font-size: 18px; line-height: 1; }
+.reaction.r-cinema {
+  grid-column: 1 / -1;
+  min-height: 50px;
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+.reaction.on { color: #10151a; border-color: transparent; }
+.reaction.r-cinema.on { background: linear-gradient(135deg, #ffd76a, #ffb300); box-shadow: 0 0 18px rgba(255, 196, 0, 0.35); }
+.reaction.r-otimo.on { background: var(--orange); }
+.reaction.r-bom.on { background: var(--green); }
+.reaction.r-medio.on { background: var(--text-2); }
+.reaction.r-ruim.on { background: var(--danger); }
+.field-opt { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text-3); }
+.mark-date-row { margin: 10px 0 4px; }
+.mark-date-row .date-input { flex: 1; min-width: 0; }
+
+.ep-reaction, .diary-reaction { font-weight: 600; white-space: nowrap; }
+.diary-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.r-cinema.ep-reaction, .r-cinema.diary-reaction { color: #ffc93c; letter-spacing: 0.5px; }
+.r-otimo.ep-reaction, .r-otimo.diary-reaction { color: var(--orange); }
+.r-bom.ep-reaction, .r-bom.diary-reaction { color: var(--green); }
+.r-medio.ep-reaction, .r-medio.diary-reaction { color: var(--text-2); }
+.r-ruim.ep-reaction, .r-ruim.diary-reaction { color: var(--danger); }
+
 /* ------------------------------------------------------------------ menu */
 
 .menu-title {

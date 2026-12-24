@@ -19,7 +19,8 @@ Repositório: https://github.com/jamaltec/MaraToma (tags `v0.1` e `v0.2`).
 - Padrões que escolhi e avisei o usuário (dá para mudar):
   - Ao marcar um episódio pulando outros, aparece a pergunta "Marcar também os eps 1 a 6?".
   - Os animes que já estavam como Assistidos na v0.1 contam como vistos, sem data, e por isso não entram no Diário.
-  - Ainda não há reassistir nem comentário.
+  - Ainda não há reassistir.
+- v0.4 (24/12/2026): tocar num episódio não visto abre um pop-up com **comentário rápido** opcional (🎬 ABSOLUTE CINEMA, 🔥 Brabo demais, 👍 Bom, 😐 Médio, 👎 Ruim) e a data (**Hoje**, outro dia no calendário, ou Não lembro). Fica em `watches.reaction` (schema v4, chaves em `store.REACTIONS`, rótulos em `util.REACTIONS`), aparece na lista de episódios e no Diário e dá para trocar no editor do episódio. O +1 continua direto, com a data de hoje.
   - O número da temporada vem da cadeia anterior/continuação do AniList.
 - v0.3 (séries, 06/12/2026):
   - Fonte: **TMDB** (o usuário escolheu depois de comparar com IMDb e TVmaze: tem recomendados, média, português e o mesmo ID do Serializd). Animes continuam no AniList. O IMDb fica para depois, só como segunda nota (arquivo `title.ratings`).

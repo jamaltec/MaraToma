@@ -50,8 +50,8 @@ export const api = {
   importBackup: (payload) => request("POST", "/api/import", payload),
   episodes: (animeId) => request("GET", `/api/anime/${animeId}/episodes`),
   franchise: (animeId) => request("GET", `/api/anime/${animeId}/franchise`),
-  markWatches: (animeId, episodes, watchedOn) =>
-    request("POST", `/api/anime/${animeId}/watches`, { episodes, watchedOn }),
+  markWatches: (animeId, episodes, watchedOn, reaction = null) =>
+    request("POST", `/api/anime/${animeId}/watches`, { episodes, watchedOn, ...(reaction ? { reaction } : {}) }),
   editWatch: (watchId, patch) => request("PATCH", `/api/watches/${watchId}`, patch),
   deleteWatch: (watchId) => request("DELETE", `/api/watches/${watchId}`),
   diary: (offset = 0) => request("GET", `/api/diary?offset=${offset}`),
