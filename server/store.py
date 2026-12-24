@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import config
 import genres
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 STATUSES = ("watching", "planning", "completed", "paused", "dropped")
 
@@ -164,6 +164,30 @@ CREATE TABLE IF NOT EXISTS imports (
 # Versão 4: comentário rápido do episódio (de "ABSOLUTE CINEMA" a "Perdi meu tempo").
 SCHEMA_V4_SQL = """
 ALTER TABLE watches ADD COLUMN reaction TEXT;  -- uma das chaves de REACTIONS; NULL = sem comentário
+"""
+
+# Versão 5: avaliações pendentes que chegam do Jellyfin (ver server/jellyfin.py).
+SCHEMA_V5_SQL = """
+CREATE TABLE IF NOT EXISTS jellyfin_pending (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  profile_id    INTEGER NOT NULL DEFAULT 1,
+  item_id       TEXT,                    -- ID do item no Jellyfin (evita duplicar)
+  kind          TEXT NOT NULL,           -- 'episode' | 'movie'
+  series_name   TEXT,
+  item_name     TEXT,
+  season        INTEGER,                 -- como o Jellyfin numera
+  episode       INTEGER,
+  anime_id      INTEGER,                 -- palpite do Maratoma (NULL = não achou na lista)
+  anime_episode INTEGER,                 -- número do episódio nessa temporada do Maratoma
+  sure          INTEGER NOT NULL DEFAULT 0,
+  watched_on    TEXT NOT NULL,           -- dia em que terminou (AAAA-MM-DD)
+  status        TEXT NOT NULL DEFAULT 'pending',  -- pending | done | dismissed
+  watch_id      INTEGER,
+  created_at    TEXT NOT NULL,
+  resolved_at   TEXT,
+  CHECK (status IN ('pending','done','dismissed'))
+);
+CREATE INDEX IF NOT EXISTS idx_jellyfin_pending ON jellyfin_pending(profile_id, status, id);
 """
 
 # Comentários rápidos, do melhor para o pior. Os rótulos ficam no front (web/js/util.js).
@@ -342,6 +366,9 @@ def init_db(seed: bool = True) -> Dict[str, Any]:
         if version < 4:
             conn.executescript(SCHEMA_V4_SQL)
             conn.execute("PRAGMA user_version = 4")
+        if version < 5:
+            conn.executescript(SCHEMA_V5_SQL)
+            conn.execute("PRAGMA user_version = 5")
         conn.execute(
             "INSERT OR IGNORE INTO profiles (id, name, created_at) VALUES (?, ?, ?)",
             (config.DEFAULT_PROFILE_ID, "Eu", now_iso()),
@@ -1276,6 +1303,139 @@ def list_diary(conn: sqlite3.Connection, profile_id: int = config.DEFAULT_PROFIL
             },
         })
     return items, len(rows) > limit
+
+
+# --------------------------------------------------------------------------
+# Jellyfin (beta): avaliações pendentes de quando você termina de assistir
+# --------------------------------------------------------------------------
+
+# Parar e dar play de novo nos créditos manda o mesmo item duas vezes: ignora dentro desta janela.
+JELLYFIN_REPEAT_HOURS = 12
+JELLYFIN_PENDING_LIMIT = 20
+
+
+def add_jellyfin_pending(conn: sqlite3.Connection, event: Dict[str, Any], guess: Dict[str, Any],
+                         profile_id: int = config.DEFAULT_PROFILE_ID) -> Tuple[Optional[int], bool]:
+    """Guarda (ou reaproveita) uma avaliação pendente. Devolve (id, nova?). id None = repetido, ignorado."""
+    if event.get("item_id"):
+        row = conn.execute(
+            """SELECT id, status FROM jellyfin_pending
+               WHERE profile_id = ? AND item_id = ? AND (status = 'pending' OR created_at >= ?)
+               ORDER BY id DESC LIMIT 1""",
+            (profile_id, event["item_id"], iso_ago(hours=JELLYFIN_REPEAT_HOURS)),
+        ).fetchone()
+        if row:
+            return (row["id"], False) if row["status"] == "pending" else (None, False)
+    cur = conn.execute(
+        """INSERT INTO jellyfin_pending (profile_id, item_id, kind, series_name, item_name, season, episode,
+                                         anime_id, anime_episode, sure, watched_on, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (profile_id, event.get("item_id"), event["kind"], event.get("series_name"), event.get("item_name"),
+         event.get("season"), event.get("episode"), guess.get("anime_id"), guess.get("episode"),
+         1 if guess.get("sure") else 0, today_local(), now_iso()),
+    )
+    return int(cur.lastrowid), True
+
+
+def jellyfin_pending_to_api(conn: sqlite3.Connection, row: sqlite3.Row) -> Dict[str, Any]:
+    anime = get_anime_row(conn, row["anime_id"]) if row["anime_id"] else None
+    watch = None
+    if anime:
+        w = conn.execute(
+            "SELECT * FROM watches WHERE profile_id = ? AND anime_id = ? AND episode = ? AND active = 1",
+            (row["profile_id"], row["anime_id"], row["anime_episode"]),
+        ).fetchone()
+        watch = watch_to_api(w) if w else None
+    ep_title = None
+    if anime and row["anime_episode"]:
+        ep = conn.execute("SELECT title FROM episodes WHERE anime_id = ? AND number = ?",
+                          (row["anime_id"], row["anime_episode"])).fetchone()
+        ep_title = ep["title"] if ep else None
+    return {
+        "id": row["id"],
+        "kind": row["kind"],
+        "jellyfin": {"seriesName": row["series_name"], "name": row["item_name"],
+                     "season": row["season"], "episode": row["episode"]},
+        "animeId": row["anime_id"],
+        "episode": row["anime_episode"],
+        "episodeTitle": ep_title,
+        "sure": bool(row["sure"]),
+        "anime": anime_to_api(anime) if anime else None,
+        "watch": watch,
+        "watchedOn": row["watched_on"],
+        "createdAt": row["created_at"],
+    }
+
+
+def list_jellyfin_pending(conn: sqlite3.Connection, profile_id: int = config.DEFAULT_PROFILE_ID
+                          ) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM jellyfin_pending WHERE profile_id = ? AND status = 'pending' ORDER BY id LIMIT ?",
+        (profile_id, JELLYFIN_PENDING_LIMIT),
+    ).fetchall()
+    return [jellyfin_pending_to_api(conn, r) for r in rows]
+
+
+def _get_pending_row(conn: sqlite3.Connection, pending_id: int, profile_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM jellyfin_pending WHERE id = ? AND profile_id = ?",
+                       (int(pending_id), profile_id)).fetchone()
+    if not row:
+        raise StoreError("Essa avaliação não existe mais.", 404)
+    if row["status"] != "pending":
+        raise StoreError("Essa avaliação já foi feita.", 409)
+    return row
+
+
+def dismiss_jellyfin_pending(conn: sqlite3.Connection, pending_id: int,
+                             profile_id: int = config.DEFAULT_PROFILE_ID) -> None:
+    _get_pending_row(conn, pending_id, profile_id)
+    conn.execute("UPDATE jellyfin_pending SET status = 'dismissed', resolved_at = ? WHERE id = ?",
+                 (now_iso(), int(pending_id)))
+
+
+def rate_jellyfin_pending(conn: sqlite3.Connection, pending_id: int, body: Dict[str, Any],
+                          profile_id: int = config.DEFAULT_PROFILE_ID) -> Dict[str, Any]:
+    """Salva a avaliação: marca o episódio (se ainda não estava) com a data e o comentário.
+
+    body: animeId e episode (opcionais; trocam o palpite), watchedOn, reaction, rating.
+    """
+    row = _get_pending_row(conn, pending_id, profile_id)
+    anime_id = body.get("animeId", row["anime_id"])
+    episode = body.get("episode", row["anime_episode"])
+    if not anime_id or not episode:
+        raise StoreError("Escolha qual anime ou série foi.")
+    anime_id, episode = _int(anime_id, "Anime inválido."), _int(episode)
+    watched_on = body.get("watchedOn", row["watched_on"])
+    active = conn.execute(
+        "SELECT * FROM watches WHERE profile_id = ? AND anime_id = ? AND episode = ? AND active = 1",
+        (profile_id, anime_id, episode),
+    ).fetchone()
+    undo = None
+    if active:
+        patch = {"reaction": body.get("reaction")}
+        if "rating" in body:
+            patch["rating"] = body.get("rating")
+        if not active["watched_on"] and watched_on:
+            patch["watchedOn"] = watched_on
+        watch = edit_watch(conn, active["id"], patch, profile_id)
+        entry_id = get_entry_by_anime(conn, anime_id, profile_id)["id"]
+        flags: Dict[str, bool] = {}
+    else:
+        entry_id, flags, change = mark_episodes(conn, anime_id, [episode], watched_on,
+                                                rating=body.get("rating"), reaction=body.get("reaction"),
+                                                profile_id=profile_id)
+        undo = change
+        w = conn.execute(
+            "SELECT * FROM watches WHERE profile_id = ? AND anime_id = ? AND episode = ? AND active = 1",
+            (profile_id, anime_id, episode),
+        ).fetchone()
+        watch = watch_to_api(w)
+    conn.execute(
+        """UPDATE jellyfin_pending SET status = 'done', resolved_at = ?, anime_id = ?, anime_episode = ?,
+           watch_id = ? WHERE id = ?""",
+        (now_iso(), anime_id, episode, watch["id"], int(pending_id)),
+    )
+    return {"entryId": entry_id, "flags": flags, "watch": watch, "change": undo}
 
 
 # --------------------------------------------------------------------------

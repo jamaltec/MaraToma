@@ -58,4 +58,8 @@ export const api = {
   stats: (media, period) =>
     request("GET", `/api/stats?media=${encodeURIComponent(media)}&period=${encodeURIComponent(period)}`),
   undo: (token) => request("POST", "/api/undo", { token }),
+  // Jellyfin (beta): o que você terminou de assistir e ainda não avaliou.
+  jellyfinPending: () => request("GET", "/api/jellyfin/pending"),
+  jellyfinRate: (id, body) => request("POST", `/api/jellyfin/pending/${id}`, { action: "rate", ...body }),
+  jellyfinDismiss: (id) => request("POST", `/api/jellyfin/pending/${id}`, { action: "dismiss" }),
 };

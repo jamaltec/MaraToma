@@ -33,6 +33,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config  # noqa: E402
+import jellyfin  # noqa: E402
 import library  # noqa: E402
 import stats  # noqa: E402
 import store  # noqa: E402
@@ -505,6 +506,62 @@ def api_import_watches(handler, match, query, body):
         result = store.import_watches(conn, source, items, pause_after_days=pause_days)
     LIB.sync.trigger()
     return {"result": result, "backup": os.path.basename(backup) if backup else None}
+
+
+# ---- Jellyfin (beta): avaliar ao terminar de assistir ----
+
+@route("POST", r"/api/jellyfin/webhook")
+def api_jellyfin_webhook(handler, match, query, body):
+    """Recebe o evento PlaybackStop do plugin Webhook do Jellyfin (ver docs no docker-infra)."""
+    if not jellyfin.configured_token():
+        raise ApiError("Integração com o Jellyfin desligada (falta MARATOMA_JELLYFIN_TOKEN).", 503)
+    given = handler.headers.get("X-Maratoma-Token") or (query.get("token") or [None])[0]
+    if not jellyfin.token_ok(given):
+        raise ApiError("Token inválido.", 401)
+    event, reason = jellyfin.parse_event(body)
+    if not event:
+        return {"ok": True, "ignored": reason}
+    with store.db() as conn:
+        guess = jellyfin.match(conn, event)
+        pending_id, created = store.add_jellyfin_pending(conn, event, guess)
+    if pending_id is None:
+        return {"ok": True, "ignored": "repetido"}
+    if created:
+        what = event.get("series_name") or event.get("item_name") or "algo"
+        if event["kind"] == "episode":
+            what += f" T{event['season'] or 1} E{event['episode']}"
+        print(f"Jellyfin: terminou {what}; avaliação pendente #{pending_id}.")
+        jellyfin.notify_telegram(f"🍿 Acabou: {what}. Como foi?")
+    return {"ok": True, "pendingId": pending_id, "matched": guess.get("anime_id") is not None}
+
+
+@route("GET", r"/api/jellyfin/pending")
+def api_jellyfin_pending(handler, match, query, body):
+    with store.db() as conn:
+        items = store.list_jellyfin_pending(conn)
+    return {"enabled": bool(jellyfin.configured_token()), "items": items}
+
+
+@route("POST", r"/api/jellyfin/pending/(\d+)")
+def api_jellyfin_resolve(handler, match, query, body):
+    pending_id = int(match.group(1))
+    action = body.get("action")
+    if action == "dismiss":
+        with store.db() as conn:
+            store.dismiss_jellyfin_pending(conn, pending_id)
+        return {"ok": True}
+    if action != "rate":
+        raise ApiError("Ação inválida (use 'rate' ou 'dismiss').")
+    if body.get("animeId"):
+        _ensure_known(_require_int(body["animeId"], "animeId"))
+    with store.db() as conn:
+        result = store.rate_jellyfin_pending(conn, pending_id, body)
+        entry = store.get_entry_api(conn, result["entryId"])
+    if result["flags"].get("added"):
+        LIB.sync.trigger()
+    change = result["change"]
+    return {"entry": entry, "flags": result["flags"], "watch": result["watch"],
+            "undo": change.token() if change else None}
 
 
 @route("GET", r"/api/server-info")

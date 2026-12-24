@@ -47,7 +47,8 @@ Repositório: https://github.com/jamaltec/MaraToma (tags `v0.1` e `v0.2`).
 | `web/js/util.js` | rótulos em português, datas (`formatDay`, `monthLabel`, `todayStr`), `episodeCode` ("T2 E10"), ícones |
 | `web/js/api.js`, `web/js/qr.js` | cliente da API e QR Code próprio |
 | `web/index.html`, `web/css/app.css` | casca da página (sem script inline) e tema escuro, celular primeiro |
-| `tests/` | **96 testes** (`test_import_serializd.py`, `test_tv.py` + fixture `tmdb_mock.json`, séries inventadas); `unittest` (`test_store`, `test_api`, `test_episodes`) + fixtures `anilist_mock.json` e `episodes_mock.json` (títulos inventados). **Todos passando** |
+| `server/jellyfin.py` | **beta**: lê o evento do plugin Webhook do Jellyfin (`parse_event`), acha o anime/série (`match`: título + temporada; numeração absoluta S01E30 vira T2/T3), token do webhook e aviso opcional no Telegram |
+| `tests/` | **125 testes** (`test_jellyfin.py`: evento, palpite e fluxo do webhook); (`test_import_serializd.py`, `test_tv.py` + fixture `tmdb_mock.json`, séries inventadas); `unittest` (`test_store`, `test_api`, `test_episodes`) + fixtures `anilist_mock.json` e `episodes_mock.json` (títulos inventados). **Todos passando** |
 | `.claude/launch.json` | servidores de teste para o painel do navegador (não vai para o Git) |
 
 Rodar os testes: `python -m unittest discover -s tests -v`
@@ -93,6 +94,17 @@ Rodar os testes: `python -m unittest discover -s tests -v`
 - `POST /api/tv/:showId/open` → grava as temporadas e devolve `{openId, anime, seasons, warning}` (abre a temporada em que você está, ou a T1).
 - `GET|POST|DELETE /api/settings/tmdb` → `{configured, source: env|app|mock, hint: "…1234"}`; o POST testa a chave antes de salvar.
 - O resto (`/api/anime/:id`, episódios, franquia, watches, entradas) é o mesmo para séries, usando o ID da temporada.
+
+## Jellyfin (beta, 24/12/2026)
+- Ideia do usuário: terminar algo no Jellyfin (TV LG webOS) e já avaliar. O app da TV não aceita pop-up de terceiros, então o pop-up aparece **no Maratoma do celular**.
+- O plugin oficial **Webhook** do Jellyfin manda `PlaybackStop` para `POST /api/jellyfin/webhook` (header `X-Maratoma-Token` ou `?token=`). Desligado sem `MARATOMA_JELLYFIN_TOKEN` (503).
+- Conta como "terminou": `PlayedToCompletion` ou ≥ 85% do vídeo. Mesmo item de novo em 12 h não duplica.
+- Tabela `jellyfin_pending` (schema v5). Palpite em `anime_id`/`anime_episode`; NULL = o app pergunta qual foi.
+- `GET /api/jellyfin/pending` → `{enabled, items:[{id, kind, jellyfin{seriesName,name,season,episode}, animeId, episode, episodeTitle, sure, anime, watch, watchedOn}]}`
+- `POST /api/jellyfin/pending/:id` `{action:"rate", animeId?, episode?, watchedOn?, reaction?, rating?}` → `{entry, flags, watch, undo}` (se já estava marcado, só grava o comentário); `{action:"dismiss"}`.
+- Front: `checkJellyfin()` ao abrir, ao voltar para o app e a cada minuto; editor `kind: "jellyfin"` com a mesma escala do pop-up de episódio (`reactionPickerHtml`). "Depois" adia só nesta aba; `#jellyfin` (link do Telegram) abre na hora.
+- Telegram opcional: `MARATOMA_TELEGRAM_BOT_TOKEN` + `MARATOMA_TELEGRAM_CHAT_ID`; o link usa `MARATOMA_PUBLIC_URL`.
+- Como ligar no servidor: `docs/JELLYFIN-AVALIAR.md` no repositório docker-infra.
 
 ## Testado (05/12/2026)
 - **Mock, no painel do navegador, no PC e no celular (375 px):**
