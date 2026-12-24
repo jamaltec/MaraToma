@@ -161,13 +161,13 @@ CREATE TABLE IF NOT EXISTS imports (
 );
 """
 
-# Versão 4: comentário rápido do episódio (de "ABSOLUTE CINEMA" a "Ruim").
+# Versão 4: comentário rápido do episódio (de "ABSOLUTE CINEMA" a "Perdi meu tempo").
 SCHEMA_V4_SQL = """
 ALTER TABLE watches ADD COLUMN reaction TEXT;  -- uma das chaves de REACTIONS; NULL = sem comentário
 """
 
 # Comentários rápidos, do melhor para o pior. Os rótulos ficam no front (web/js/util.js).
-REACTIONS = ("cinema", "otimo", "bom", "medio", "ruim")
+REACTIONS = ("cinema", "valeu", "cumpriu", "desejar", "perdi")
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _UNSET = object()

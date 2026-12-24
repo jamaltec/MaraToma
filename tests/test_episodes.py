@@ -149,14 +149,14 @@ class WatchesTest(_TempDb):
             self.assertEqual(items[0]["reaction"], "cinema")
             with self.assertRaises(store.StoreError):
                 store.mark_episodes(conn, 105636, [2], "2026-12-24", reaction="nota 10")
-            self.assertEqual(store.edit_watch(conn, watch["id"], {"reaction": "medio"})["reaction"], "medio")
+            self.assertEqual(store.edit_watch(conn, watch["id"], {"reaction": "cumpriu"})["reaction"], "cumpriu")
             self.assertIsNone(store.edit_watch(conn, watch["id"], {"reaction": None})["reaction"])
-            store.edit_watch(conn, watch["id"], {"reaction": "ruim"})
+            store.edit_watch(conn, watch["id"], {"reaction": "perdi"})
             _, _, change = store.delete_watch(conn, watch["id"])
             store.apply_undo(conn, change.token())
-            self.assertEqual(store.watches_for_anime(conn, 105636)[0]["reaction"], "ruim")
+            self.assertEqual(store.watches_for_anime(conn, 105636)[0]["reaction"], "perdi")
             exported = store.export_all(conn)
-        self.assertEqual(exported["watches"][0]["reaction"], "ruim")
+        self.assertEqual(exported["watches"][0]["reaction"], "perdi")
 
     def test_edit_and_delete_watch(self):
         with store.db() as conn:

@@ -1172,21 +1172,22 @@ main {
 .editor-actions .spacer { flex: 1; }
 .editor-actions.stack { flex-direction: column; align-items: stretch; margin: 6px 18px 0; border-top: 0; }
 
-/* comentário rápido do episódio (ABSOLUTE CINEMA … Ruim) */
-.reactions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* comentário rápido do episódio (ABSOLUTE CINEMA … Perdi meu tempo) */
+.reactions { display: grid; grid-template-columns: 1fr; gap: 7px; }
 .reaction {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 44px;
-  padding: 0 10px;
+  min-height: 42px;
+  padding: 0 8px;
   border: 1px solid var(--panel-2);
   border-radius: 999px;
+  white-space: nowrap;
   background: transparent;
   color: var(--text-1);
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.12s, border-color 0.12s, transform 0.08s;
@@ -1203,10 +1204,10 @@ main {
 }
 .reaction.on { color: #10151a; border-color: transparent; }
 .reaction.r-cinema.on { background: linear-gradient(135deg, #ffd76a, #ffb300); box-shadow: 0 0 18px rgba(255, 196, 0, 0.35); }
-.reaction.r-otimo.on { background: var(--orange); }
-.reaction.r-bom.on { background: var(--green); }
-.reaction.r-medio.on { background: var(--text-2); }
-.reaction.r-ruim.on { background: var(--danger); }
+.reaction.r-valeu.on { background: var(--green); }
+.reaction.r-cumpriu.on { background: var(--blue); }
+.reaction.r-desejar.on { background: var(--orange); }
+.reaction.r-perdi.on { background: var(--danger); }
 .field-opt { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text-3); }
 .mark-date-row { margin: 10px 0 4px; }
 .mark-date-row .date-input { flex: 1; min-width: 0; }
@@ -1214,10 +1215,10 @@ main {
 .ep-reaction, .diary-reaction { font-weight: 600; white-space: nowrap; }
 .diary-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 .r-cinema.ep-reaction, .r-cinema.diary-reaction { color: #ffc93c; letter-spacing: 0.5px; }
-.r-otimo.ep-reaction, .r-otimo.diary-reaction { color: var(--orange); }
-.r-bom.ep-reaction, .r-bom.diary-reaction { color: var(--green); }
-.r-medio.ep-reaction, .r-medio.diary-reaction { color: var(--text-2); }
-.r-ruim.ep-reaction, .r-ruim.diary-reaction { color: var(--danger); }
+.r-valeu.ep-reaction, .r-valeu.diary-reaction { color: var(--green); }
+.r-cumpriu.ep-reaction, .r-cumpriu.diary-reaction { color: var(--blue); }
+.r-desejar.ep-reaction, .r-desejar.diary-reaction { color: var(--orange); }
+.r-perdi.ep-reaction, .r-perdi.diary-reaction { color: var(--danger); }
 
 /* ------------------------------------------------------------------ menu */
 
