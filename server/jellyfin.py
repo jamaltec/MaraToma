@@ -6,7 +6,7 @@ Fluxo:
   2. Se o vídeo foi até o fim, o Maratoma acha o anime/série da sua lista e guarda
      uma "avaliação pendente" (tabela jellyfin_pending).
   3. O app (no celular) mostra o pop-up "Acabou no Jellyfin" com a escala de
-     comentários (ABSOLUTE CINEMA ... Ruim) e a data. Opcional: aviso no Telegram.
+     comentários (ABSOLUTE CINEMA ... Perdi meu tempo) e a data. Opcional: aviso no Telegram.
 
 Tudo aqui é só biblioteca padrão. Desligado enquanto MARATOMA_JELLYFIN_TOKEN não existir.
 """

@@ -217,15 +217,15 @@ class WebhookApiTest(unittest.TestCase):
             store.mark_episodes(conn, SAGA_T1["id"], [7], "2026-12-01")
         _, data = self.hook(stop_payload(ItemId="flow-2", EpisodeNumber="7"))
         status, res = self.call("POST", f"/api/jellyfin/pending/{data['pendingId']}",
-                                {"action": "rate", "reaction": "medio"})
+                                {"action": "rate", "reaction": "desejar"})
         self.assertEqual(status, 200, res)
-        self.assertEqual((res["watch"]["reaction"], res["watch"]["watchedOn"]), ("medio", "2026-12-01"))
+        self.assertEqual((res["watch"]["reaction"], res["watch"]["watchedOn"]), ("desejar", "2026-12-01"))
 
     def test_unmatched_needs_choice_then_dismiss(self):
         _, data = self.hook(stop_payload(ItemId="flow-3", SeriesName="Desconhecido"))
         self.assertFalse(data["matched"])
         pid = data["pendingId"]
-        status, _ = self.call("POST", f"/api/jellyfin/pending/{pid}", {"action": "rate", "reaction": "bom"})
+        status, _ = self.call("POST", f"/api/jellyfin/pending/{pid}", {"action": "rate", "reaction": "cumpriu"})
         self.assertEqual(status, 400)
         status, _ = self.call("POST", f"/api/jellyfin/pending/{pid}", {"action": "dismiss"})
         self.assertEqual(status, 200)
