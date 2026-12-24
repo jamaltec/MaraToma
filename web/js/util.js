@@ -119,10 +119,10 @@ export const MEDIA = {
 // Comentário rápido do episódio, do melhor para o pior (as chaves batem com store.REACTIONS).
 export const REACTIONS = [
   { key: "cinema", emoji: "🎬", label: "ABSOLUTE CINEMA" },
-  { key: "otimo", emoji: "🔥", label: "Brabo demais" },
-  { key: "bom", emoji: "👍", label: "Bom" },
-  { key: "medio", emoji: "😐", label: "Médio" },
-  { key: "ruim", emoji: "👎", label: "Ruim" },
+  { key: "valeu", emoji: "🔥", label: "Valeu cada minuto" },
+  { key: "cumpriu", emoji: "👍", label: "Cumpriu seu papel" },
+  { key: "desejar", emoji: "😕", label: "Deixou a desejar" },
+  { key: "perdi", emoji: "🗑️", label: "Perdi meu tempo" },
 ];
 export const reactionOf = (key) => REACTIONS.find((r) => r.key === key) || null;
 export const reactionText = (key) => {
